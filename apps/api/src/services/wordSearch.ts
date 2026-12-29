@@ -99,7 +99,6 @@ export function wordSearchToSvg(wordSearch: WordSearchData): string {
   const H = WORD_BANK_TOP + WORD_BANK_ROWS * 24 + PAD
   const OX = (W - cols * CELL) / 2
   const OY = PAD
-  const theme = escapeXml(wordSearch.theme || 'word search')
   const letters: string[] = []
   const wordBank: string[] = []
 
@@ -123,7 +122,6 @@ export function wordSearchToSvg(wordSearch: WordSearchData): string {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>
-  <text x="${W / 2}" y="${OY - 2}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#666666">Find the ${theme} words</text>
   ${letters.join('\n  ')}
   <text x="${PAD}" y="${WORD_BANK_TOP - 20}" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">Words to find</text>
   ${wordBank.join('\n  ')}

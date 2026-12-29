@@ -2,8 +2,8 @@
  * Makes a worksheet PDF from every offline test image, for checking layout by eye.
  *
  *   cd apps/api
- *   npx tsx src/scripts/generateMockSheets.ts            # every test image
- *   npx tsx src/scripts/generateMockSheets.ts tall pale  # just these
+ *   pnpm mock-sheets            # every test image
+ *   pnpm mock-sheets tall pale  # just these
  *
  * Uses the real services in offline mode, so it needs no FAL_API_KEY and costs
  * nothing. PDFs are written to test-output/mock-sheets/.

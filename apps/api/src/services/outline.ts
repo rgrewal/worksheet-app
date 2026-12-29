@@ -11,16 +11,12 @@ type LevelConfig = {
   marginPx: number
   gapClosePx: number
   simplifyPx: number
-  strokePx: number
-  dash: number
-  gap: number
 }
 
 type ScaledLevelConfig = LevelConfig & {
   scaledMarginPx: number
   scaledGapClosePx: number
   scaledSimplifyPx: number
-  scaledStrokePx: number
 }
 
 // ─── Public result type ───────────────────────────────────────────────────────
@@ -28,12 +24,16 @@ type ScaledLevelConfig = LevelConfig & {
 export type CuttingOutlineResult = {
   /** SVG path data in image-pixel coordinates (origin = top-left of original image) */
   pathData: string
-  /** Stroke width in image pixels — caller must scale to render units */
-  strokePx: number
-  /** Dash length in image pixels */
-  dash: number
-  /** Gap length between dashes in image pixels */
-  gap: number
+}
+
+/**
+ * How the cutting line is drawn, in points on the printed page. Not tied to the
+ * picture's pixel size, so an easy sheet always has the same bold line to follow.
+ */
+export const CUT_LINE: Record<DifficultyLevel, { width: number; dash: number; gap: number }> = {
+  easy:   { width: 3.2, dash: 15.5, gap: 10 },
+  medium: { width: 2.7, dash: 12,   gap: 7.5 },
+  hard:   { width: 2.3, dash: 8,    gap: 5.5 },
 }
 
 // ─── Level configs (parameters defined for a ~1024 px image) ─────────────────
@@ -44,27 +44,18 @@ const LEVELS: Record<DifficultyLevel, LevelConfig> = {
     marginPx: 76,
     gapClosePx: 28,
     simplifyPx: 18,
-    strokePx: 7,
-    dash: 34,
-    gap: 22,
   },
   medium: {
     name: 'medium',
     marginPx: 42,
     gapClosePx: 18,
     simplifyPx: 10,
-    strokePx: 6,
-    dash: 26,
-    gap: 16,
   },
   hard: {
     name: 'hard',
     marginPx: 16,
     gapClosePx: 10,
     simplifyPx: 5,
-    strokePx: 5,
-    dash: 18,
-    gap: 12,
   },
 }
 
@@ -90,7 +81,7 @@ export async function generateCuttingOutline(
   const level = scaleLevel(LEVELS[difficulty], imageScale)
 
   const padding =
-    level.scaledMarginPx + level.scaledGapClosePx + level.scaledStrokePx + 24
+    level.scaledMarginPx + level.scaledGapClosePx + 32
 
   const workingWidth  = width  + padding * 2
   const workingHeight = height + padding * 2
@@ -122,12 +113,7 @@ export async function generateCuttingOutline(
     'generateCuttingOutline: done',
   )
 
-  return {
-    pathData,
-    strokePx: level.scaledStrokePx,
-    dash: Math.round(level.dash * imageScale),
-    gap: Math.round(level.gap * imageScale),
-  }
+  return { pathData }
 }
 
 // ─── Level scaling ────────────────────────────────────────────────────────────
@@ -138,7 +124,6 @@ function scaleLevel(level: LevelConfig, scale: number): ScaledLevelConfig {
     scaledMarginPx:   Math.max(1, Math.round(level.marginPx   * scale)),
     scaledGapClosePx: Math.max(1, Math.round(level.gapClosePx * scale)),
     scaledSimplifyPx: Math.max(1, Math.round(level.simplifyPx * scale)),
-    scaledStrokePx:   Math.max(1, Math.round(level.strokePx   * scale)),
   }
 }
 

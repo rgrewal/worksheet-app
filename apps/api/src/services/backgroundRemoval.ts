@@ -2,6 +2,7 @@ import sharp from 'sharp'
 import { fal } from '@fal-ai/client'
 import logger from '../lib/logger.js'
 import { isOffline } from '../lib/offline.js'
+import { normaliseUploadedImage } from './uploadedImage.js'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -36,8 +37,10 @@ export async function prepareReferenceImageFromDataUrl(dataUrl: string): Promise
   const header   = dataUrl.slice(0, commaIdx)
   const b64      = dataUrl.slice(commaIdx + 1)
   const mimeMatch = header.match(/data:([^;]+);/)
-  const mimeType = mimeMatch?.[1] ?? 'image/png'
-  const imageBuffer = Buffer.from(b64, 'base64')
+  const { buffer: imageBuffer, mimeType } = await normaliseUploadedImage(
+    Buffer.from(b64, 'base64'),
+    mimeMatch?.[1] ?? 'image/png',
+  )
 
   logger.info({ mimeType, byteLength: imageBuffer.length }, 'backgroundRemoval: starting')
 

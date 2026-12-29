@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import sharp from 'sharp'
 import type { DifficultyLevel } from '@worksheet/shared'
-import { generateCuttingOutline } from './outline.js'
+import { CUT_LINE, generateCuttingOutline } from './outline.js'
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -36,21 +36,6 @@ describe.each([
   ['medium'] as [DifficultyLevel],
   ['hard']   as [DifficultyLevel],
 ])('generateCuttingOutline("%s") - result shape', (difficulty) => {
-  it('returns pathData, strokePx, dash, gap', async () => {
-    const result = await generateCuttingOutline(subjectPng, difficulty)
-    expect(result).toHaveProperty('pathData')
-    expect(result).toHaveProperty('strokePx')
-    expect(result).toHaveProperty('dash')
-    expect(result).toHaveProperty('gap')
-  })
-
-  it('strokePx, dash, and gap are positive numbers', async () => {
-    const { strokePx, dash, gap } = await generateCuttingOutline(subjectPng, difficulty)
-    expect(strokePx).toBeGreaterThan(0)
-    expect(dash).toBeGreaterThan(0)
-    expect(gap).toBeGreaterThan(0)
-  })
-
   it('pathData is a non-empty SVG path string', async () => {
     const { pathData } = await generateCuttingOutline(subjectPng, difficulty)
     expect(pathData.length).toBeGreaterThan(0)
@@ -63,16 +48,9 @@ describe.each([
 // ─── Difficulty ordering ──────────────────────────────────────────────────────
 
 describe('generateCuttingOutline - difficulty ordering', () => {
-  it('easy has a larger stroke width than hard', async () => {
-    const easy = await generateCuttingOutline(subjectPng, 'easy')
-    const hard = await generateCuttingOutline(subjectPng, 'hard')
-    expect(easy.strokePx).toBeGreaterThan(hard.strokePx)
-  })
-
-  it('easy has longer dashes than hard', async () => {
-    const easy = await generateCuttingOutline(subjectPng, 'easy')
-    const hard = await generateCuttingOutline(subjectPng, 'hard')
-    expect(easy.dash).toBeGreaterThan(hard.dash)
+  it('easy is drawn with a bolder line and longer dashes than hard', () => {
+    expect(CUT_LINE.easy.width).toBeGreaterThan(CUT_LINE.hard.width)
+    expect(CUT_LINE.easy.dash).toBeGreaterThan(CUT_LINE.hard.dash)
   })
 
   it('easy produces a different (larger-margin) path than hard', async () => {

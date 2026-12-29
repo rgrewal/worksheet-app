@@ -6,7 +6,8 @@ import { fileURLToPath } from 'url'
 import type { WorksheetSpec, Icon, WordSearchData } from '@worksheet/shared'
 import logger from '../lib/logger.js'
 import { getCornerImage } from './cornerImages.js'
-import type { CuttingOutlineResult } from './outline.js'
+import { CUT_LINE, type CuttingOutlineResult } from './outline.js'
+import { normaliseUploadedImage } from './uploadedImage.js'
 
 interface GapPosition {
   svgX: number
@@ -50,9 +51,14 @@ async function resolveIconBuffer(icon: Icon): Promise<Buffer | null> {
       logger.error({ urlPreview: icon.url.slice(0, 60) }, 'pdf: malformed image data URL')
       return null
     }
-    const buf = Buffer.from(base64, 'base64')
-    logger.info({ byteLength: buf.length }, 'pdf: decoded reference image from data URL')
-    return buf
+    try {
+      const { buffer } = await normaliseUploadedImage(Buffer.from(base64, 'base64'), '')
+      logger.info({ byteLength: buffer.length }, 'pdf: decoded reference image from data URL')
+      return buffer
+    } catch (err) {
+      logger.error({ err }, 'pdf: could not read the reference image')
+      return null
+    }
   }
   if (icon.url.startsWith('http://') || icon.url.startsWith('https://')) {
     logger.info({ url: icon.url }, 'pdf: downloading icon buffer')
@@ -229,7 +235,8 @@ export async function buildPdf(opts: BuildPdfOptions): Promise<Buffer> {
         } else if (iconBuffer) {
           logger.debug({ iconX, iconY, iconRendW, iconRendH, byteLength: iconBuffer.length }, 'pdf: embedding raster icon into clearing')
           try {
-            doc.image(iconBuffer, iconX, iconY, { width: iconRendW, height: iconRendH })
+            // `fit` keeps the picture's shape; width + height would stretch it
+            doc.image(iconBuffer, iconX, iconY, { fit: [iconRendW, iconRendH], align: 'center', valign: 'center' })
             logger.debug('pdf: raster icon embedded')
           } catch (err) {
             logger.error({ err }, 'pdf: failed to embed raster icon into clearing')
@@ -266,15 +273,7 @@ export async function buildCuttingPdf(opts: {
   const { spec, pngBuffer, outline } = opts
 
   // Pre-compute image dimensions before opening the PDFKit stream
-  let imgW = 0
-  let imgH = 0
-  try {
-    const meta = await sharp(pngBuffer).metadata()
-    imgW = meta.width ?? 0
-    imgH = meta.height ?? 0
-  } catch (err) {
-    logger.warn({ err }, 'buildCuttingPdf: could not read image dimensions')
-  }
+  const { width: imgW = 0, height: imgH = 0 } = await sharp(pngBuffer).metadata()
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
@@ -330,40 +329,33 @@ export async function buildCuttingPdf(opts: {
 
     cursor += 16
 
-    // ── Image centered in remaining space ──────────────────────────────────
-    const FOOTER_TOP = PAGE_H - MARGIN
-    const PAD = 24
-    const maxW = CONTENT_W - PAD * 2
-    const maxH = FOOTER_TOP - cursor - PAD * 2
+    // ── Picture and cutting line, centred in the remaining space ───────────
+    // Sized by the cutting line, which runs outside the picture, so the line can
+    // never leave the printable area whatever the picture's size or shape.
+    const PAD    = 6
+    const boxX   = MARGIN + PAD
+    const boxY   = cursor + PAD
+    const boxW   = CONTENT_W - PAD * 2
+    const boxH   = PAGE_H - MARGIN - boxY - PAD
+    const bounds = pathBounds(outline.pathData)
+    const s      = Math.min(boxW / bounds.width, boxH / bounds.height)
+    const imgX   = boxX + (boxW - bounds.width * s) / 2 - bounds.minX * s
+    const imgY   = boxY + (boxH - bounds.height * s) / 2 - bounds.minY * s
 
-    let rendW = maxW
-    let rendH = maxH
-    if (imgW > 0 && imgH > 0) {
-      const s = Math.min(maxW / imgW, maxH / imgH)
-      rendW = imgW * s
-      rendH = imgH * s
-    }
+    doc.image(pngBuffer, imgX, imgY, { width: imgW * s, height: imgH * s })
 
-    const imgX = MARGIN + PAD + (maxW - rendW) / 2
-    const imgY = cursor + PAD + (maxH - rendH) / 2
-
-    doc.image(pngBuffer, imgX, imgY, { width: rendW, height: rendH })
-
-    // ── Dashed cutting outline ─────────────────────────────────────────────
-    if (imgW > 0 && imgH > 0) {
-      const s = rendW / imgW
-      const scaledD = outline.pathData.replace(/([-\d.]+)\s+([-\d.]+)/g, (_m: string, xs: string, ys: string) => {
-        const x = imgX + parseFloat(xs) * s
-        const y = imgY + parseFloat(ys) * s
-        return `${x.toFixed(2)} ${y.toFixed(2)}`
-      })
-      doc.save()
-      doc.path(scaledD)
-        .dash(outline.dash * s, { space: outline.gap * s })
-        .lineWidth(outline.strokePx * s)
-        .stroke('#333333')
-      doc.restore()
-    }
+    const line    = CUT_LINE[spec.difficulty]
+    const scaledD = outline.pathData.replace(PATH_POINT, (_m: string, xs: string, ys: string) => {
+      const x = imgX + parseFloat(xs) * s
+      const y = imgY + parseFloat(ys) * s
+      return `${x.toFixed(2)} ${y.toFixed(2)}`
+    })
+    doc.save()
+    doc.path(scaledD)
+      .dash(line.dash, { space: line.gap })
+      .lineWidth(line.width)
+      .stroke('#333333')
+    doc.restore()
 
     // ── Footer ─────────────────────────────────────────────────────────────
     doc
@@ -471,7 +463,8 @@ export async function buildWordSearchPdf(opts: {
     // ── Two-column layout when an image is available ───────────────────────
     const IMG_COL_W = 150
     const COL_GAP   = 16
-    const puzzleW   = pngBuffer ? CONTENT_W - IMG_COL_W - COL_GAP : CONTENT_W
+    const hasImage  = isSvgIcon || pngBuffer !== null
+    const puzzleW   = hasImage ? CONTENT_W - IMG_COL_W - COL_GAP : CONTENT_W
 
     SVGtoPDF(doc, activitySvg, MARGIN, cursor, {
       width: puzzleW,
@@ -505,6 +498,25 @@ export async function buildWordSearchPdf(opts: {
 
     doc.end()
   })
+}
+
+/** One "x y" pair in outline path data. */
+const PATH_POINT = /([-\d.]+)\s+([-\d.]+)/g
+
+function pathBounds(pathData: string): { minX: number; minY: number; width: number; height: number } {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [, xs, ys] of pathData.matchAll(PATH_POINT)) {
+    const x = parseFloat(xs)
+    const y = parseFloat(ys)
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  return { minX, minY, width: maxX - minX, height: maxY - minY }
 }
 
 function capitalise(s: string): string {

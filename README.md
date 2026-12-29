@@ -97,8 +97,8 @@ To make every sheet for every test image at once:
 
 ```bash
 cd apps/api
-npx tsx src/scripts/generateMockSheets.ts            # all of them
-npx tsx src/scripts/generateMockSheets.ts tall pale  # just these
+pnpm mock-sheets            # all of them
+pnpm mock-sheets tall pale  # just these
 ```
 
 PDFs go to `apps/api/src/scripts/test-output/mock-sheets/`. The images are drawn in

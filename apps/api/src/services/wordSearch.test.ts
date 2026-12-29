@@ -67,7 +67,6 @@ describe('wordSearchToSvg', () => {
     const puzzle = generateWordSearch(['moon', 'rocket'], 'space', 'easy')
     const svg = wordSearchToSvg(puzzle)
     expect(svg.trim()).toMatch(/^<svg /)
-    expect(svg).toContain('Find the space words')
     expect(svg).toContain('MOON')
     expect(svg).toContain('ROCKET')
   })
