@@ -1,6 +1,7 @@
 import sharp from 'sharp'
 import { fal } from '@fal-ai/client'
 import logger from '../lib/logger.js'
+import { isOffline } from '../lib/offline.js'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -42,6 +43,11 @@ export async function prepareReferenceImageFromDataUrl(dataUrl: string): Promise
 
   if (await hasMeaningfulTransparency(imageBuffer)) {
     logger.info('backgroundRemoval: image already transparent — skipping fal.ai')
+    return normalizeTransparentSubjectPng(imageBuffer)
+  }
+
+  if (isOffline()) {
+    logger.info('backgroundRemoval: offline mode, keeping the background')
     return normalizeTransparentSubjectPng(imageBuffer)
   }
 
@@ -102,7 +108,7 @@ async function hasMeaningfulTransparency(imageBuffer: Buffer): Promise<boolean> 
 
 async function removeBackground(imageBuffer: Buffer, mimeType: string): Promise<Buffer> {
   const apiKey = process.env.FAL_API_KEY
-  if (!apiKey) throw new Error('FAL_API_KEY is required for background removal')
+  if (!apiKey) throw new Error('FAL_API_KEY is required for background removal (or set OFFLINE_MODE=true to skip it)')
 
   fal.config({ credentials: apiKey })
 

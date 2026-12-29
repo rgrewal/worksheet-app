@@ -1,8 +1,15 @@
 import logger from '../lib/logger.js'
+import { isOffline } from '../lib/offline.js'
+import { mockGeneratedPng } from './mockImages.js'
 
 export async function generateCuttingIcon(interest: string): Promise<Buffer> {
+  if (isOffline()) {
+    logger.info({ interest }, 'cuttingIcon: offline mode, using a test image')
+    return mockGeneratedPng(interest)
+  }
+
   const apiKey = process.env.FAL_API_KEY
-  if (!apiKey) throw new Error('FAL_API_KEY is not set')
+  if (!apiKey) throw new Error('FAL_API_KEY is not set (or set OFFLINE_MODE=true to use test images)')
 
   const prompt =
     `a single ${interest} on a pure flat white background, bold black outline, ` +

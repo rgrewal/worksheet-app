@@ -57,12 +57,52 @@ API runs at http://localhost:3001
 FAL_API_KEY=your_key_here        # get one free at fal.ai
 FRONTEND_URL=http://localhost:5173
 NODE_ENV=development
+OFFLINE_MODE=false               # true = use test images, never call fal.ai
 ```
 
 `apps/frontend/.env`:
 ```
 VITE_API_URL=http://localhost:3001
 ```
+
+## Offline mode
+
+For working on layout without spending fal.ai credits. Set `OFFLINE_MODE=true` in `apps/api/.env`
+and restart the API. Sheets are then built from test images, and nothing is sent to fal.ai even if
+a key is set. It is ignored when `NODE_ENV=production`.
+
+`pnpm dev` shows an "Offline mode" box above the form with a list of the test images. Picking one
+puts its name in the interest field; any other interest uses `square`.
+
+| Test image | What it checks |
+|---|---|
+| `square`, `wide`, `tall` | Stretching and cropping, at different shapes |
+| `tiny` | Low-resolution pictures |
+| `cut-off` | A subject that is already cut off at the picture's edge |
+| `off-centre` | A small subject in a large empty picture |
+| `pieces`, `hole`, `thin`, `soft-edge` | Cutting outlines around awkward shapes |
+| `pale` | A white subject on white paper |
+| `photo-landscape`, `photo-portrait` | Uploads that still have their background |
+| `photo-sideways` | Phone photos stored sideways with an EXIF rotation tag |
+| `photo-webp` | WEBP uploads |
+
+Reading the marks: the centre circle is round unless the picture was stretched. The corners have 1,
+2, 3 and 4 dots clockwise from the top left, so a missing corner was cut off and a misplaced one was
+turned or mirrored.
+
+Offline mode doesn't remove backgrounds: an uploaded photo keeps its own, so its cutting line is a
+rectangle. An upload that is already transparent works as usual.
+
+To make every sheet for every test image at once:
+
+```bash
+cd apps/api
+npx tsx src/scripts/generateMockSheets.ts            # all of them
+npx tsx src/scripts/generateMockSheets.ts tall pale  # just these
+```
+
+PDFs go to `apps/api/src/scripts/test-output/mock-sheets/`. The images are drawn in
+`apps/api/src/services/mockImages.ts`; add one there and it shows up everywhere.
 
 ## Project structure
 
@@ -80,11 +120,13 @@ worksheet-app/
 │           │   ├── icons.ts             # Cache-first icon service (maze worksheets)
 │           │   ├── cuttingIcon.ts       # Ideogram text-to-image for cutting worksheets
 │           │   ├── backgroundRemoval.ts # fal-ai/birefnet/v2 + subject normalisation
+│           │   ├── mockImages.ts        # Test images for offline mode
 │           │   ├── outline.ts           # Cutting outline: distance-transform contour tracer
 │           │   └── pdf.ts               # PDFKit worksheet builder
 │           └── scripts/
 │               ├── test-images/          # Input PNGs for the debug scripts (PNGs gitignored)
 │               ├── test-output/          # Artifacts written here (gitignored)
+│               ├── generateMockSheets.ts # Make a PDF from every offline test image
 │               ├── generateTestImage.ts  # Fetch a real AI image into test-images/
 │               └── testOutline.ts        # Step-by-step debugger for the original sharp + potrace outline
 └── packages/

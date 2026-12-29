@@ -1,0 +1,215 @@
+import sharp from 'sharp'
+import type { WorksheetSpec } from '@worksheet/shared'
+
+// Test images for offline mode, drawn in code so there are no binaries to keep.
+//
+// Most carry registration marks, so a printed sheet shows at a glance whether the
+// layout code changed the picture:
+//   - the centre circle is only round if nothing was stretched
+//   - the corners have 1, 2, 3 and 4 dots (clockwise from top left), so a missing
+//     corner was cut off and one in the wrong place was turned or mirrored
+//   - ticks every 10% along the edges show how much was cut off
+
+export interface MockImage {
+  description: string
+  /**
+   * 'generated': stands in for the picture fal.ai would have drawn.
+   * 'upload':    handled as if the educator had uploaded it as a reference photo.
+   */
+  source: 'generated' | 'upload'
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp'
+  render: () => Promise<Buffer>
+}
+
+export const DEFAULT_MOCK = 'square'
+
+export const MOCK_IMAGES: Record<string, MockImage> = {
+  // ── Shape ────────────────────────────────────────────────────────────────
+  'square':   generated('Square with registration marks', () => card(1024, 1024)),
+  'wide':     generated('Three times as wide as it is tall', () => card(1800, 600)),
+  'tall':     generated('Three times as tall as it is wide', () => card(600, 1800)),
+  'tiny':     generated('Low resolution, 96 px', () => card(96, 96)),
+
+  // ── Subject ──────────────────────────────────────────────────────────────
+  'cut-off':    generated('Subject already cut off at the right and bottom', () =>
+    svgPng(1024, 1024, `<g transform="translate(80 80) scale(1.25)">${cardBody(1024, 1024)}</g>`)),
+  'off-centre': generated('Small subject in one corner of a big empty picture', () =>
+    svgPng(1400, 1000, `<g transform="translate(40 620) scale(0.33)">${cardBody(1024, 1024)}</g>`)),
+  'pieces':     generated('Three separate pieces and some stray specks', () => svgPng(1024, 1024, PIECES)),
+  'hole':       generated('Ring with a hole through it', () => svgPng(1024, 1024, HOLE)),
+  'thin':       generated('Body with thin legs and antennae', () => svgPng(1024, 1024, THIN)),
+  'soft-edge':  generated('Blurry edge and a faint shadow', () => svgPng(1024, 1024, SOFT_EDGE)),
+  'pale':       generated('White subject that nearly vanishes on paper', () => svgPng(1024, 1024, PALE)),
+
+  // ── Photos: no transparency, so the background would normally be removed ─
+  'photo-landscape': upload('Landscape photo with a background', 'image/jpeg', () => photo(1600, 1200).jpeg().toBuffer()),
+  'photo-portrait':  upload('Portrait photo with a background', 'image/jpeg', () => photo(1200, 1600).jpeg().toBuffer()),
+  'photo-sideways':  upload('Portrait phone photo stored sideways (EXIF rotation)', 'image/jpeg', sidewaysPhoto),
+  'photo-webp':      upload('Landscape photo saved as WEBP', 'image/webp', () => photo(1600, 1200).webp().toBuffer()),
+}
+
+/** The test image named by the interest, or the default one for any other interest. */
+export function mockNameFor(interest: string): string {
+  const name = interest.trim().toLowerCase().replace(/\s+/g, '-')
+  return Object.hasOwn(MOCK_IMAGES, name) ? name : DEFAULT_MOCK
+}
+
+/** Stand-in for a fal.ai picture, as a PNG with an alpha channel. */
+export async function mockGeneratedPng(interest: string): Promise<Buffer> {
+  return sharp(await MOCK_IMAGES[mockNameFor(interest)].render()).ensureAlpha().png().toBuffer()
+}
+
+/**
+ * When the interest names an 'upload' test image, returns the spec with that image
+ * attached as the reference photo. A photo the user really uploaded always wins.
+ */
+export async function attachMockUpload(spec: WorksheetSpec): Promise<WorksheetSpec> {
+  const mock = MOCK_IMAGES[mockNameFor(spec.interest)]
+  if (spec.referenceImageDataUrl || mock.source !== 'upload') return spec
+  return { ...spec, referenceImageDataUrl: toDataUrl(await mock.render(), mock.mimeType) }
+}
+
+export function listMockImages(): Array<{ name: string; description: string }> {
+  return Object.entries(MOCK_IMAGES).map(([name, { description }]) => ({ name, description }))
+}
+
+export function toDataUrl(buffer: Buffer, mimeType: string): string {
+  return `data:${mimeType};base64,${buffer.toString('base64')}`
+}
+
+// ─── Table helpers ────────────────────────────────────────────────────────────
+
+function generated(description: string, render: () => Promise<Buffer>): MockImage {
+  return { description, source: 'generated', mimeType: 'image/png', render }
+}
+
+function upload(description: string, mimeType: MockImage['mimeType'], render: () => Promise<Buffer>): MockImage {
+  return { description, source: 'upload', mimeType, render }
+}
+
+// ─── Drawing ──────────────────────────────────────────────────────────────────
+
+const INK = '#222222'
+
+function svgDoc(w: number, h: number, body: string): Buffer {
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)
+}
+
+function svgPng(w: number, h: number, body: string): Promise<Buffer> {
+  return sharp(svgDoc(w, h, body)).ensureAlpha().png().toBuffer()
+}
+
+function card(w: number, h: number): Promise<Buffer> {
+  return svgPng(w, h, cardBody(w, h))
+}
+
+/** A rounded card with registration marks, on a transparent background. */
+function cardBody(w: number, h: number): string {
+  const u     = Math.min(w, h) / 100
+  const inset = 5 * u
+  return `
+    <rect x="${inset}" y="${inset}" width="${w - inset * 2}" height="${h - inset * 2}" rx="${10 * u}"
+      fill="#dbeafe" stroke="${INK}" stroke-width="${1.2 * u}"/>
+    ${registrationMarks(w, h, inset)}`
+}
+
+function registrationMarks(w: number, h: number, inset: number): string {
+  const u   = Math.min(w, h) / 100
+  const cx  = w / 2
+  const cy  = h / 2
+  const out = 11 * u   // corner mark distance from the card edge
+
+  const ticks: string[] = []
+  for (let i = 1; i < 10; i++) {
+    const len = (i === 5 ? 6 : 3.5) * u
+    const x   = inset + ((w - inset * 2) * i) / 10
+    const y   = inset + ((h - inset * 2) * i) / 10
+    ticks.push(
+      `M${x} ${inset}v${len}`, `M${x} ${h - inset}v${-len}`,
+      `M${inset} ${y}h${len}`, `M${w - inset} ${y}h${-len}`,
+    )
+  }
+
+  const corners: Array<[number, number, string]> = [
+    [inset + out, inset + out, '#dc2626'],
+    [w - inset - out, inset + out, '#2563eb'],
+    [w - inset - out, h - inset - out, '#16a34a'],
+    [inset + out, h - inset - out, '#ea580c'],
+  ]
+
+  return `
+    <path d="${ticks.join('')}" stroke="${INK}" stroke-width="${0.7 * u}" fill="none"/>
+    <circle cx="${cx}" cy="${cy}" r="${26 * u}" fill="#fef08a" stroke="${INK}" stroke-width="${1.2 * u}"/>
+    <path d="M${cx - 32 * u} ${cy}h${64 * u}M${cx} ${cy - 32 * u}v${64 * u}" stroke="${INK}" stroke-width="${0.7 * u}"/>
+    ${corners.map(([x, y, colour], i) => cornerMark(x, y, u, colour, i + 1)).join('')}`
+}
+
+/** A ringed target holding 1 to 4 dots, so each corner can be told apart in black and white. */
+function cornerMark(x: number, y: number, u: number, colour: string, dots: number): string {
+  const d = 2.2 * u
+  const spots: Array<[number, number]> = [
+    [[0, 0]],
+    [[-d, 0], [d, 0]],
+    [[0, -d], [-d, d], [d, d]],
+    [[-d, -d], [d, -d], [-d, d], [d, d]],
+  ][dots - 1] as Array<[number, number]>
+
+  return `
+    <circle cx="${x}" cy="${y}" r="${6 * u}" fill="#ffffff" stroke="${colour}" stroke-width="${1.2 * u}"/>
+    ${spots.map(([dx, dy]) => `<circle cx="${x + dx}" cy="${y + dy}" r="${1.3 * u}" fill="${colour}"/>`).join('')}`
+}
+
+/** An opaque picture: the card in front of a busy background that reaches every edge. */
+function photo(w: number, h: number): sharp.Sharp {
+  const step = Math.min(w, h) / 12
+  const blobs: string[] = []
+  for (let row = 0; row * step <= h; row++) {
+    for (let col = 0; col * step <= w; col++) {
+      const shade = 90 + ((row * 37 + col * 61) % 110)
+      blobs.push(`<circle cx="${col * step}" cy="${row * step}" r="${step * 0.6}" fill="rgb(${shade - 30},${shade},${shade - 50})"/>`)
+    }
+  }
+  return sharp(svgDoc(w, h, `
+    <rect width="${w}" height="${h}" fill="#6b7f4f"/>
+    ${blobs.join('')}
+    <g transform="translate(${w * 0.1} ${h * 0.1}) scale(0.8)">${cardBody(w, h)}</g>`))
+    .flatten({ background: '#ffffff' })
+}
+
+/** The way phones save portrait photos: landscape pixels plus a "turn me" tag. */
+async function sidewaysPhoto(): Promise<Buffer> {
+  const upright = await photo(1200, 1600).png().toBuffer()
+  return sharp(upright).rotate(270).withMetadata({ orientation: 6 }).jpeg().toBuffer()
+}
+
+const PIECES = `
+  <g fill="#fecaca" stroke="${INK}" stroke-width="12">
+    <circle cx="270" cy="290" r="170"/>
+    <rect x="600" y="120" width="300" height="300" rx="40"/>
+    <path d="M512 600L820 930H204Z"/>
+  </g>
+  <g fill="${INK}"><circle cx="520" cy="80" r="3"/><circle cx="960" cy="560" r="3"/><circle cx="60" cy="700" r="3"/></g>`
+
+const HOLE = `
+  <path fill="#bbf7d0" stroke="${INK}" stroke-width="12" fill-rule="evenodd"
+    d="M512 92a420 420 0 1 0 0.1 0ZM512 292a220 220 0 1 1 -0.1 0Z"/>`
+
+const THIN = `
+  <g stroke="${INK}" stroke-width="8" fill="none">
+    <path d="M430 330L330 90M594 330L694 90M330 480L90 380M330 560H70M330 640L90 780M694 480L934 380M694 560H954M694 640L934 780"/>
+  </g>
+  <ellipse cx="512" cy="560" rx="200" ry="260" fill="#ddd6fe" stroke="${INK}" stroke-width="12"/>`
+
+const SOFT_EDGE = `
+  <defs>
+    <filter id="fur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="shadow" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="30"/></filter>
+  </defs>
+  <ellipse cx="540" cy="860" rx="330" ry="60" fill="#000000" opacity="0.35" filter="url(#shadow)"/>
+  <circle cx="512" cy="480" r="320" fill="#d6a870" filter="url(#fur)"/>
+  <circle cx="410" cy="430" r="34" fill="${INK}"/><circle cx="614" cy="430" r="34" fill="${INK}"/>`
+
+const PALE = `
+  <circle cx="512" cy="600" r="300" fill="#ffffff"/>
+  <circle cx="512" cy="270" r="190" fill="#fdfdfd"/>
+  <circle cx="450" cy="240" r="16" fill="#e5e5e5"/><circle cx="574" cy="240" r="16" fill="#e5e5e5"/>`

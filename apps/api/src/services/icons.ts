@@ -1,6 +1,8 @@
 import sharp from 'sharp'
 import type { Icon } from '@worksheet/shared'
 import logger from '../lib/logger.js'
+import { isOffline } from '../lib/offline.js'
+import { mockGeneratedPng, toDataUrl } from './mockImages.js'
 
 const memoryCache = new Map<string, string>()
 
@@ -26,6 +28,11 @@ export async function fetchOrGenerateIcon(
   if (referenceImageDataUrl) {
     logger.info({ interest, refByteLength: referenceImageDataUrl.length }, 'icons: using reference image directly as icon')
     return { url: referenceImageDataUrl, label: interest, cached: false }
+  }
+
+  if (isOffline()) {
+    logger.info({ interest }, 'icons: offline mode, using a test image')
+    return { url: toDataUrl(await mockGeneratedPng(interest), 'image/png'), label: interest, cached: false }
   }
 
   const base = normalise(interest)

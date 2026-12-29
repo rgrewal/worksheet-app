@@ -63,6 +63,7 @@ cp apps/api/.env.example apps/api/.env
 - `FAL_API_KEY` — from fal.ai (app works without it, falls back to placeholder SVG)
 - `FRONTEND_URL` — `http://localhost:5173`
 - `NODE_ENV=development`
+- `OFFLINE_MODE` — `true` builds sheets from test images and never calls fal.ai, even with a key set. Ignored in production. Use it for layout work; see the README's "Offline mode" section
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` — Cloudflare R2 credentials (once set up)
 
 `apps/frontend/.env`:
@@ -93,6 +94,7 @@ Pnpm monorepo with three packages:
   - `services/outline.ts` — Pure-TypeScript distance-transform contour tracer. Extracts alpha via sharp, applies close→fill-holes→dilate at per-difficulty margins, traces polygon edges, simplifies with Ramer–Douglas–Peucker. Returns `CuttingOutlineResult` (pathData in image-pixel coords + stroke/dash sizes).
   - `services/pdf.ts` — PDFKit builds LETTER-size PDFs: `buildPdf` (maze: title + icon + activity SVG), `buildCuttingPdf`, `buildWordSearchPdf`. Uses stream-based buffer collection (PDFKit doesn't support async/await directly).
   - `services/storage.ts` — (pending) Cloudflare R2 upload/download via `@aws-sdk/client-s3`.
+  - `services/mockImages.ts` — Test images for offline mode, drawn in code (registration marks, odd shapes, EXIF rotation, WEBP). Every service that calls fal.ai must check `isOffline()` from `lib/offline.ts` first.
   - `lib/logger.ts` — pino logger; pretty-printed at `debug` level in dev, JSON at `info` in production (override with `LOG_LEVEL`).
   - `scripts/` — dev-only debug scripts for the cutting outline (`generateTestImage.ts`, `testOutline.ts`). `testOutline.ts` replays the original sharp + potrace outline that `outline.ts` replaced; `potrace` is a devDependency only for it.
 

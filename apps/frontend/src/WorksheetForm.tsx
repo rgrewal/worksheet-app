@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import { WORD_SEARCH_DIFFICULTY, type WorksheetSpec } from '@worksheet/shared'
+import OfflineBanner from './OfflineBanner'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
 
@@ -166,6 +167,9 @@ export default function WorksheetForm() {
           <h1 className="text-2xl font-bold text-gray-900">Worksheet maker</h1>
           <p className="mt-1 text-sm text-gray-500">Generate a personalised activity sheet in seconds.</p>
         </div>
+
+        {/* `vite dev` only: left out of production builds and form tests */}
+        {import.meta.env.MODE === 'development' && <OfflineBanner apiUrl={API_URL} onPick={setInterest} />}
 
         {/* Form card */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">

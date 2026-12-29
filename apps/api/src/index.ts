@@ -11,6 +11,8 @@ import { generateCuttingIcon } from './services/cuttingIcon.js'
 import { generateCuttingOutline } from './services/outline.js'
 import { prepareReferenceImageFromDataUrl } from './services/backgroundRemoval.js'
 import { generateWordSearch, wordSearchToSvg } from './services/wordSearch.js'
+import { attachMockUpload, listMockImages } from './services/mockImages.js'
+import { isOffline, logOfflineStatus } from './lib/offline.js'
 import logger from './lib/logger.js'
 
 const gitHash = readGitHash()
@@ -44,13 +46,19 @@ app.use('*', cors({
   allowHeaders: ['Content-Type'],
 }))
 
-app.get('/health', (c) => c.json({ status: 'ok', git: gitHash }))
+app.get('/health', (c) => c.json({
+  status: 'ok',
+  git: gitHash,
+  // The form's dev build reads this to offer the test images
+  ...(isOffline() ? { offline: true, mockImages: listMockImages() } : {}),
+}))
 
 app.post(
   '/generate',
   zValidator('json', WorksheetSpec),
   async (c) => {
-    const spec = c.req.valid('json')
+    const submitted = c.req.valid('json')
+    const spec = isOffline() ? await attachMockUpload(submitted) : submitted
 
     logger.info({ activity: spec.activity, difficulty: spec.difficulty, interest: spec.interest, hasRef: !!spec.referenceImageDataUrl }, 'route /generate entered')
 
@@ -170,4 +178,5 @@ const { serve } = await import('@hono/node-server')
 const port = Number(process.env.PORT ?? 3001)
 serve({ fetch: app.fetch, port }, () => {
   logger.info(`API running on port ${port}`)
+  logOfflineStatus()
 })
