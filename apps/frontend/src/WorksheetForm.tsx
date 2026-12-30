@@ -314,7 +314,7 @@ export default function WorksheetForm() {
               )}
               {activity === 'colouring' && (
                 <p className="mt-1.5 text-xs text-gray-500">
-                  Cartoons, vehicles and toys work best. Furry animals and people don't trace well from a photo.
+                  Cartoons, vehicles and toys work best. Shaggy fur and faces can come out scratchy, most of all on Easy.
                 </p>
               )}
             </div>

@@ -82,7 +82,7 @@ puts its name in the interest field; any other interest uses `square`.
 | `off-centre` | A small subject in a large empty picture |
 | `pieces`, `hole`, `thin`, `soft-edge` | Cutting outlines around awkward shapes |
 | `pale` | A white subject on white paper |
-| `cartoon`, `outlined`, `comic`, `line-art`, `shiny` | Colouring pages: flat colours, outlines and eyes, comic art with a whole face, solid black areas, shading |
+| `cartoon`, `outlined`, `comic`, `line-art`, `shiny`, `mug` | Colouring pages: flat colours, outlines and eyes, comic art with a whole face, solid black areas, shading, a photo with its background removed |
 | `photo-landscape`, `photo-portrait` | Uploads that still have their background |
 | `photo-sideways` | Phone photos stored sideways with an EXIF rotation tag |
 | `photo-webp` | WEBP uploads |
@@ -116,6 +116,7 @@ worksheet-app/
 │   └── api/               # Hono API
 │       └── src/
 │           ├── index.ts           # Route handlers (thin controllers)
+│           ├── models/            # TEED weights and licence
 │           ├── services/
 │           │   ├── maze.ts              # Maze generator + SVG renderer
 │           │   ├── icons.ts             # Cache-first icon service (maze worksheets)
@@ -124,7 +125,9 @@ worksheet-app/
 │           │   ├── mockImages.ts        # Test images for offline mode
 │           │   ├── colouringPicture.ts  # Ideogram black and white drawing for colouring pages
 │           │   ├── lineArt.ts           # Turns any picture into colouring-page lines
-│           │   ├── masks.ts             # Pixel-mask helpers for outline.ts and lineArt.ts
+│           │   ├── photoLines.ts        # Lines for photos, for lineArt.ts
+│           │   ├── teed.ts              # TEED edge-detection model, run in plain TypeScript
+│           │   ├── masks.ts             # Pixel-mask helpers for the outline and line-art code
 │           │   ├── outline.ts           # Cutting outline: distance-transform contour tracer
 │           │   └── pdf.ts               # PDFKit worksheet builder
 │           └── scripts/
@@ -181,7 +184,10 @@ npx tsx src/scripts/testOutline.ts
 
 ## Colouring page — how the lines are made
 
-`services/lineArt.ts` does this in code, with no AI and no GPL tracing library:
+It runs on our own server, with no GPL tracing library. `services/lineArt.ts` looks at the picture and
+picks one of three ways:
+
+**Cartoons and flat artwork** are split into closed shapes, with no AI:
 
 1. Find the subject, from transparency or a plain white surround.
 2. Find lines already drawn in the picture, such as a cartoon's black outlines.
@@ -189,13 +195,26 @@ npx tsx src/scripts/testOutline.ts
 4. Merge shapes that are too small or too narrow to colour, or that are only separated by soft shading.
 5. Draw the shape borders and the outline. Small dark round marks, such as eyes and noses, stay solid.
 
-Difficulty sets line thickness, the smallest shape and how much detail survives (`COLOURING_LEVELS`,
-in points on the page). A picture that is already a black and white drawing keeps its own lines,
-evened out, with solid black areas hollowed. That is the normal case for a typed interest, where
-Ideogram draws the page.
+**Photos** go through [TEED](https://github.com/xavysp/TEED), a very small edge-detection model
+(59,000 numbers, MIT licence). `services/teed.ts` runs it in plain TypeScript and
+`services/photoLines.ts` tidies the result: weak and short lines go, eyes and other small rings stay,
+and lines are joined to the outline. The background has to be removed *first*. Otherwise the
+background's lines come too, and the subject's own outline goes missing.
 
-It works well on cartoons, vehicles, toys and other things with clear edges. Fur, hair and faces have
-no clean edges to follow, so photos of animals and people come out poorly.
+**Black and white drawings** keep their own lines, evened out, with solid black areas hollowed. That
+is the normal case for a typed interest, where Ideogram draws the page.
+
+Difficulty sets line thickness and how much detail survives (`COLOURING_LEVELS` and `PHOTO_LEVELS`, in
+points on the page).
+
+It works well on cartoons, vehicles, toys and other things with clear edges. Shaggy fur turns into
+scratchy strokes, and on Easy a dark, furry face can lose an eye or its nose.
+
+### Memory
+
+The API has 512 MB. Colouring pages are drawn one at a time (`lib/oneAtATime.ts`), and in production
+the server restarts itself once at startup with memory settings that need to be there from the start
+(`lib/lowMemory.ts`, Node 22.15 or later). On older versions it logs which settings to add by hand.
 
 ## Cutting worksheet — user photo flow
 
@@ -222,4 +241,4 @@ pnpm --filter @worksheet/frontend build
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The TEED model in `apps/api/src/models/` is also MIT, © Xavier Soria Poma; see the licence there.

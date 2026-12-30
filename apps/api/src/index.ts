@@ -1,5 +1,7 @@
+import './lib/lowMemory.js'
 import 'dotenv/config'
 import { execSync } from 'child_process'
+import sharp from 'sharp'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { zValidator } from '@hono/zod-validator'
@@ -15,9 +17,16 @@ import { prepareReferenceImageFromDataUrl } from './services/backgroundRemoval.j
 import { generateWordSearch, wordSearchToSvg } from './services/wordSearch.js'
 import { attachMockUpload, listMockImages } from './services/mockImages.js'
 import { isOffline, logOfflineStatus } from './lib/offline.js'
+import { oneAtATime } from './lib/oneAtATime.js'
 import logger from './lib/logger.js'
 
 const gitHash = readGitHash()
+
+// The server has 512 MB (see lib/lowMemory.ts). By default sharp keeps a cache of pictures
+// and uses every processor it can see, and each of those takes more.
+sharp.cache(false)
+sharp.concurrency(1)
+const drawLineArt = oneAtATime(toLineArt)
 
 const app = new Hono()
 
@@ -104,7 +113,7 @@ app.post(
           : await generateColouringPicture(spec.interest, spec.difficulty)
 
         logger.info({ byteLength: picture.length }, 'colouring: drawing lines')
-        const lineArt = await toLineArt(picture, spec.difficulty, COLOURING_BOX)
+        const lineArt = await drawLineArt(picture, spec.difficulty, COLOURING_BOX)
 
         logger.info({ shapes: lineArt.shapes }, 'colouring: rendering PDF')
         const pdfBytes = await buildColouringPdf({ spec, lineArt })

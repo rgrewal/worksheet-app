@@ -142,48 +142,30 @@ async function removeBackground(imageBuffer: Buffer, mimeType: string): Promise<
 // ─── Normalisation ────────────────────────────────────────────────────────────
 
 async function normalizeTransparentSubjectPng(input: Buffer): Promise<Buffer> {
+  // Only the transparency is needed here: all four channels of a phone photo are 48 MB
   const { data, info } = await sharp(input)
     .ensureAlpha()
+    .extractChannel('alpha')
     .raw()
     .toBuffer({ resolveWithObject: true })
 
-  const bounds = findAlphaBounds(data, info.width, info.height, info.channels)
+  const bounds = findAlphaBounds(data, info.width, info.height)
   if (!bounds) throw new Error('backgroundRemoval: no visible subject found in image')
 
-  const subjectBuffer = await sharp(input).ensureAlpha().extract(bounds).png().toBuffer()
-
-  const subjectMaxDimension = Math.max(bounds.width, bounds.height)
   const padding = clamp(
-    Math.round(subjectMaxDimension * OPTS.paddingRatio),
+    Math.round(Math.max(bounds.width, bounds.height) * OPTS.paddingRatio),
     OPTS.minPaddingPx,
     OPTS.maxPaddingPx,
   )
+  const scale = Math.min(1, OPTS.maxOutputDimensionPx / (Math.max(bounds.width, bounds.height) + padding * 2))
+  const scaled = (px: number) => Math.max(1, Math.round(px * scale))
+  const border = Math.floor(padding * scale)
 
-  const canvasWidth  = bounds.width  + padding * 2
-  const canvasHeight = bounds.height + padding * 2
-
-  const composed = await sharp({
-    create: {
-      width:      canvasWidth,
-      height:     canvasHeight,
-      channels:   4,
-      background: { r: 0, g: 0, b: 0, alpha: 0 },
-    },
-  })
-    .composite([{ input: subjectBuffer, left: padding, top: padding }])
-    .png()
-    .toBuffer()
-
-  const maxDimension = Math.max(canvasWidth, canvasHeight)
-  if (maxDimension <= OPTS.maxOutputDimensionPx) return composed
-
-  const scale = OPTS.maxOutputDimensionPx / maxDimension
-  return sharp(composed)
-    .resize({
-      width:  Math.max(1, Math.round(canvasWidth  * scale)),
-      height: Math.max(1, Math.round(canvasHeight * scale)),
-      fit: 'fill',
-    })
+  // In one go, so a phone photo is never copied at full size
+  const cropped = sharp(input).ensureAlpha().extract(bounds)
+  if (scale < 1) cropped.resize({ width: scaled(bounds.width), height: scaled(bounds.height), fit: 'fill' })
+  return cropped
+    .extend({ top: border, bottom: border, left: border, right: border, background: { r: 0, g: 0, b: 0, alpha: 0 } })
     .png()
     .toBuffer()
 }
@@ -192,7 +174,6 @@ function findAlphaBounds(
   data: Buffer,
   width: number,
   height: number,
-  channels: number,
 ): AlphaBounds | null {
   let minX = width
   let minY = height
@@ -201,7 +182,7 @@ function findAlphaBounds(
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const alpha = data[(y * width + x) * channels + channels - 1]
+      const alpha = data[y * width + x]
       if (alpha <= OPTS.alphaThreshold) continue
       minX = Math.min(minX, x)
       minY = Math.min(minY, y)

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc && cp -r src/fonts dist/fonts",
+    "build": "tsc && cp -r src/fonts src/models dist/",
     "start": "node dist/index.js",
     "mock-sheets": "LOG_LEVEL=warn tsx src/scripts/generateMockSheets.ts",
     "test": "vitest run",

@@ -47,6 +47,7 @@ export const MOCK_IMAGES: Record<string, MockImage> = {
   'line-art': generated('Black and white drawing with solid wheels and specks', () => svgPng(1024, 1024, LINE_ART)),
   'comic':    generated('Comic hero with a nose joined to the mouth, an emblem and black shadows', comicHero),
   'shiny':    generated('Shaded ball with a bright highlight', () => svgPng(1024, 1024, SHINY)),
+  'mug':      generated('Grainy photo of a mug, background removed', grainyMug),
 
   // ── Photos: no transparency, so the background would normally be removed ─
   'photo-landscape': upload('Landscape photo with a background', 'image/jpeg', () => photo(1600, 1200).jpeg().toBuffer()),
@@ -189,6 +190,18 @@ async function sidewaysPhoto(): Promise<Buffer> {
   return sharp(upright).rotate(270).withMetadata({ orientation: 6 }).jpeg().toBuffer()
 }
 
+/** Shaded and grainy like a camera picture, so colouring pages take it for a photo. */
+async function grainyMug(): Promise<Buffer> {
+  const { data, info } = await sharp(svgDoc(1024, 1024, MUG)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  let seed = 1
+  for (let i = 0; i < data.length; i += 4) {
+    seed = (seed * 48271) % 2147483647   // the same grain every time
+    const grain = (seed % 19) - 9
+    for (let c = 0; c < 3; c++) data[i + c] = Math.max(0, Math.min(255, data[i + c] + grain))
+  }
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer()
+}
+
 const PIECES = `
   <g fill="#fecaca" stroke="${INK}" stroke-width="12">
     <circle cx="270" cy="290" r="170"/>
@@ -256,6 +269,17 @@ const SHINY = `
     </radialGradient>
   </defs>
   <circle cx="512" cy="512" r="430" fill="url(#ball)"/>`
+
+// The rim is at the top, the handle on the right, and a round badge in the middle of the front
+const MUG = `
+  <defs>
+    <linearGradient id="side"><stop offset="0" stop-color="#7fb0d8"/><stop offset="0.35" stop-color="#5b93c4"/><stop offset="1" stop-color="#2b5a86"/></linearGradient>
+    <linearGradient id="inside"><stop offset="0" stop-color="#e8e2d4"/><stop offset="1" stop-color="#cfc6b2"/></linearGradient>
+  </defs>
+  <path d="M690 380C960 340 960 760 690 720" fill="none" stroke="#3b6c99" stroke-width="70"/>
+  <path d="M120 230V800C120 900 700 900 700 800V230Z" fill="url(#side)"/>
+  <ellipse cx="410" cy="230" rx="290" ry="100" fill="url(#inside)"/>
+  <circle cx="400" cy="600" r="110" fill="#f2c14e"/>`
 
 // Drawn at 1200 x 900, flying up to the right
 const PEN = 'stroke="#111" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"'

@@ -123,6 +123,26 @@ describe('toLineArt on shading', () => {
   })
 })
 
+describe.each(['easy', 'medium', 'hard'] as const)('toLineArt on a photo, %s', (difficulty) => {
+  it('draws the rim, the handle and the badge, and leaves the grain out', async () => {
+    const mug = await draw('mug', difficulty)
+    const lineNear = (x: number, y: number) =>
+      [-0.012, -0.009, -0.006, -0.003, 0, 0.003, 0.006, 0.009, 0.012].some(d => mug.isInk(x + d, y) || mug.isInk(x, y + d))
+    expect(lineNear(0.36, 0.27)).toBe(true)                          // front of the rim
+    for (const [x, y] of [[0.217, 0.63], [0.485, 0.63], [0.351, 0.485], [0.351, 0.775]]) {
+      expect(lineNear(x, y)).toBe(true)                              // left, right, top and bottom of the badge
+    }
+    for (const [x, y] of [[0.351, 0.63], [0.1, 0.5], [0.6, 0.6], [0.351, 0.9]]) {
+      expect(lineNear(x, y)).toBe(false)                             // plain, grainy areas
+    }
+    // Closed off to colour: the inside of the mug, the badge and the gap in the handle
+    for (const [x, y] of [[0.36, 0.13], [0.351, 0.63], [0.82, 0.57]]) {
+      expect(mug.roomAt(x, y)).toBeGreaterThan(0)
+      expect(mug.roomAt(x, y)).toBeLessThan(0.2)
+    }
+  })
+})
+
 describe('toLineArt on black and white drawings', () => {
   it('hollows out solid black areas and drops specks', async () => {
     const truck = await draw('line-art', 'hard')

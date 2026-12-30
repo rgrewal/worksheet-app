@@ -1,9 +1,12 @@
 import sharp from 'sharp'
 import type { DifficultyLevel } from '@worksheet/shared'
 import logger from '../lib/logger.js'
-import { dilateMask, removeSmallComponents, squaredDistanceToValue } from './masks.js'
+import { blur, dilateMask, forNeighbours, joinToBorders, removeSmallComponents, squaredDistanceToValue, thin } from './masks.js'
+import { findPhotoLines } from './photoLines.js'
 
 // Turns a picture into a colouring page: closed shapes, even lines, white inside.
+//
+// Flat artwork and outlined cartoons:
 //
 //   1. Find the subject (transparency, or a plain white surround)
 //   2. Find lines already drawn in the picture, such as a cartoon's black outlines
@@ -13,8 +16,9 @@ import { dilateMask, removeSmallComponents, squaredDistanceToValue } from './mas
 //   5. Draw the borders between shapes, the subject's outline, and any drawn lines
 //      that don't already sit on a border
 //
-// A picture that is already a black and white drawing skips all that: its own lines
-// are cleaned up and evened out instead.
+// A photo has no flat colours to split, so `photoLines.ts` finds its lines instead of
+// steps 3 to 5. A picture that is already a black and white drawing skips all that: its own
+// lines are cleaned up and evened out.
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
 
@@ -79,17 +83,29 @@ export async function toLineArt(
     return { png: await render(ink, w, h, px), width: Math.round(w * OUTPUT_SCALE), height: Math.round(h * OUTPUT_SCALE), shapes }
   }
 
-  // Flat artwork has crisp edges, so faint ones are deliberate; in a photo they are shading
+  // Flat artwork has crisp edges, so faint ones are deliberate; elsewhere they are shading
   const share = flatShare(subject.rgb, subject.mask, w, h)
   const flat  = share > 0.8
   const level = flat ? { ...base, minContrast: base.minContrast * 0.35, colours: 14 } : base
 
   const mask   = smoothMask(subject.mask, w, h, level.smooth * px * (share > 0.45 ? 0.5 : 1.4), level.minArea * px * px * 0.4)
   const { drawn, centre, dots, outlined } = findDrawnLines(subject.rgb, mask, w, h, share, level.minArea * px * px, 350 * px * px)
+
+  if (!flat && !outlined) {
+    // The outline is drawn separately, so leave a gap before the lines inside it
+    const edge   = (level.outline + level.line) * px
+    const detail = subject.enlarged > 3 ? 'easy' : difficulty
+    const lines  = await findPhotoLines(subject.rgb, mask, w, h, detail, px, edge)
+    const ink    = inkLines(lines, borderOf(mask, w, h), new Uint8Array(w * h), w, h, level, px)
+    const shapes = countEnclosed(ink, w, h, level.minArea * px * px * 0.25)
+    logger.debug({ difficulty, width: w, height: h, shapes }, 'lineArt: drew a photo')
+    return { png: await render(ink, w, h, px), width: Math.round(w * OUTPUT_SCALE), height: Math.round(h * OUTPUT_SCALE), shapes }
+  }
+
   const lab    = await flattenedLab(subject.rgb, mask, drawn, w, h, Math.max(1.5, level.smooth * px * 0.7))
   const labels = findShapes(lab, mask, drawn, w, h, level, px)
 
-  const ink = drawLines(labels, mask, drawn, centre, dots, w, h, level, px, flat || outlined)
+  const ink = drawLines(labels, mask, drawn, centre, dots, w, h, level, px)
   const png = await render(ink, w, h, px)
 
   const shapes = new Set(labels).size - 1   // not counting the surround
@@ -227,7 +243,7 @@ const DRAWN_MAX_LUMA   = 75    // a drawn line is dark
 
 /**
  * Dark strokes narrower than what surrounds them. Wide dark areas are shapes instead.
- * Photos have to clear a higher bar, or every shadow and crease becomes a line.
+ * In a photo these only help to tell it apart from comic art.
  */
 function findDrawnLines(
   rgb: Uint8Array, mask: Uint8Array, w: number, h: number,
@@ -256,9 +272,8 @@ function findDrawnLines(
   const length   = centre.reduce((sum, v) => sum + v, 0)
   const outlined = flatShare > 0.45 && length > 5 * Math.sqrt(mask.reduce((sum, v) => sum + v, 0))
 
-  const cartoon = flat || outlined
-  const maxLuma = cartoon ? 62 : 45
-  const maxDot  = cartoon ? Math.max(minArea, usualDot) : usualDot
+  const maxLuma = 62
+  const maxDot  = Math.max(minArea, usualDot)
   const dots    = solidDots(dark, soft, maxLuma, maxDot, 1.5, 0, w, h)
   if (outlined) {
     // A nose is often joined to the mouth or the outline. Cut away everything as thin as
@@ -605,13 +620,10 @@ function roundOff(labels: Int32Array, mask: Uint8Array, w: number, h: number, si
 
 function drawLines(
   labels: Int32Array, mask: Uint8Array, drawn: Uint8Array, centre: Uint8Array, dots: Uint8Array,
-  w: number, h: number, level: Level, px: number, cartoon: boolean,
+  w: number, h: number, level: Level, px: number,
 ): Uint8Array {
   const inner = borderPixels(labels, w, h)
-  const outer = new Uint8Array(w * h)
-  for (let i = 0; i < outer.length; i++) {
-    if (mask[i] === 1) forNeighbours(i, w, h, n => { if (mask[n] === 0) outer[i] = 1 })
-  }
+  const outer = borderOf(mask, w, h)
 
   const toInner = squaredDistanceToValue(inner, w, h, 1)
   const toOuter = squaredDistanceToValue(outer, w, h, 1)
@@ -625,24 +637,29 @@ function drawLines(
     const reach = Math.sqrt(width[i]) + 3
     return toInner[i] > reach * reach && toOuter[i] > (reach + 2) ** 2 ? 1 : 0
   })
-  // In a cartoon every line was put there on purpose. In a photo only the long, simple ones
-  // are worth keeping; the rest are creases and shadows.
-  const toBorder   = toInner.map((d, i) => Math.min(d, toOuter[i]))
-  const strokes    = cartoon
-    ? joinToBorders(removeShortStrokes(apart, w, h, level.minStroke * px, Infinity), beforeCut, toBorder, w, h)
-    : removeShortStrokes(apart, w, h, level.minStroke * px * 1.7, 2.2)
-  const toStroke = squaredDistanceToValue(strokes, w, h, 1)
+  const toBorder = toInner.map((d, i) => Math.min(d, toOuter[i]))
+  const strokes  = joinToBorders(removeShortStrokes(apart, w, h, level.minStroke * px), beforeCut, toBorder, w, h)
+  return inkLines(strokes.map((v, i) => v | inner[i]), outer, dots, w, h, level, px)
+}
 
+/** Draws one-pixel lines, and the subject's outline, at the thickness for the level. */
+function inkLines(
+  lines: Uint8Array, outer: Uint8Array, dots: Uint8Array, w: number, h: number, level: Level, px: number,
+): Uint8Array {
+  const toLine    = squaredDistanceToValue(lines, w, h, 1)
+  const toOuter   = squaredDistanceToValue(outer, w, h, 1)
   const half      = (level.line * px) / 2
   const outerHalf = (level.outline * px) / 2
-  const ink = new Uint8Array(w * h)
-  for (let i = 0; i < ink.length; i++) {
-    ink[i] = dots[i] === 1
-      || toInner[i]  <= half * half
-      || toStroke[i] <= half * half
-      || toOuter[i]  <= outerHalf * outerHalf ? 1 : 0
+  return dots.map((dot, i) => (dot === 1 || toLine[i] <= half * half || toOuter[i] <= outerHalf * outerHalf ? 1 : 0))
+}
+
+/** The outermost pixels of the subject. */
+function borderOf(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const edge = new Uint8Array(mask.length)
+  for (let i = 0; i < edge.length; i++) {
+    if (mask[i] === 1) forNeighbours(i, w, h, n => { if (mask[n] === 0) edge[i] = 1 })
   }
-  return ink
+  return edge
 }
 
 /**
@@ -685,71 +702,8 @@ function borderPixels(labels: Int32Array, w: number, h: number): Uint8Array {
   return edge
 }
 
-/** Zhang-Suen thinning: reduces strokes to a line one pixel wide. */
-function thin(mask: Uint8Array, w: number, h: number): Uint8Array {
-  const out = mask.slice()
-  const ring = [-w, -w + 1, 1, w + 1, w, w - 1, -1, -w - 1]
-  let active: number[] = []
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) if (out[y * w + x] === 1) active.push(y * w + x)
-  }
-  for (let changed = true; changed;) {
-    changed = false
-    for (const phase of [0, 1]) {
-      const remove = active.filter(i => {
-        const p = ring.map(d => out[i + d])
-        const on = p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6] + p[7]
-        if (on < 2 || on > 6) return false
-        let turns = 0
-        for (let k = 0; k < 8; k++) if (p[k] === 0 && p[(k + 1) % 8] === 1) turns++
-        if (turns !== 1) return false
-        return phase === 0
-          ? p[0] * p[2] * p[4] === 0 && p[2] * p[4] * p[6] === 0
-          : p[0] * p[2] * p[6] === 0 && p[0] * p[4] * p[6] === 0
-      })
-      if (remove.length === 0) continue
-      changed = true
-      for (const i of remove) out[i] = 0
-      active = active.filter(i => out[i] === 1)
-    }
-  }
-  return out
-}
-
-/**
- * Carries each line straight on to the border it was cut off from. `path` holds the lines
- * before cutting, and `distance` the squared distance to the nearest border.
- */
-function joinToBorders(lines: Uint8Array, path: Uint8Array, distance: ArrayLike<number>, w: number, h: number): Uint8Array {
-  const out = lines.slice()
-  const around = (i: number) => {
-    const x = i % w
-    const y = (i - x) / w
-    const found: number[] = []
-    for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny++) {
-      for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx++) {
-        if (ny * w + nx !== i) found.push(ny * w + nx)
-      }
-    }
-    return found
-  }
-  lines.forEach((v, start) => {
-    if (v === 0 || !around(start).some(n => path[n] === 1 && lines[n] === 0)) return
-    let i = start
-    while (distance[i] > 0) {
-      // Straight steps win ties, or the line would bend as it reaches a level edge
-      const cost = (n: number) => distance[n] + (Math.abs(n - i) === 1 || Math.abs(n - i) === w ? 0 : 0.1)
-      const next = around(i).reduce((best, n) => (cost(n) < cost(best) ? n : best))
-      if (distance[next] >= distance[i]) break
-      out[next] = 1
-      i = next
-    }
-  })
-  return out
-}
-
-/** Drops one-pixel lines that are short from end to end, or that wander more than `maxWander` times that. */
-function removeShortStrokes(mask: Uint8Array, w: number, h: number, minLength: number, maxWander: number): Uint8Array {
+/** Drops one-pixel lines that are short from end to end. */
+function removeShortStrokes(mask: Uint8Array, w: number, h: number, minLength: number): Uint8Array {
   const out  = new Uint8Array(mask.length)
   const seen = new Uint8Array(mask.length)
   for (let start = 0; start < mask.length; start++) {
@@ -769,8 +723,7 @@ function removeShortStrokes(mask: Uint8Array, w: number, h: number, minLength: n
         }
       }
     }
-    const span = Math.hypot(right - left, bottom - top)
-    if (span >= minLength && patch.length <= span * maxWander) for (const i of patch) out[i] = 1
+    if (Math.hypot(right - left, bottom - top) >= minLength) for (const i of patch) out[i] = 1
   }
   return out
 }
@@ -861,14 +814,6 @@ async function render(ink: Uint8Array, w: number, h: number, px: number): Promis
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function forNeighbours(i: number, w: number, h: number, visit: (n: number) => void): void {
-  const x = i % w
-  if (x > 0)         visit(i - 1)
-  if (x < w - 1)     visit(i + 1)
-  if (i >= w)        visit(i - w)
-  if (i < w * h - w) visit(i + w)
-}
-
 /** Fills negative entries with the value of the nearest non-negative one. */
 function spread(values: Int32Array, w: number, h: number): Int32Array {
   const out   = values.slice()
@@ -883,31 +828,6 @@ function spread(values: Int32Array, w: number, h: number): Int32Array {
         queue[tail++] = n
       }
     })
-  }
-  return out
-}
-
-/** Three box blurs, a close and fast match for a Gaussian. */
-function blur(values: Float32Array, w: number, h: number, sigma: number): Float32Array {
-  const radius = Math.max(1, Math.round((Math.sqrt(4 * sigma * sigma + 1) - 1) / 2))
-  let out = values
-  for (let i = 0; i < 3; i++) out = boxBlur(boxBlur(out, 1, w, h, w, radius), w, h, w, 1, radius)
-  return out
-}
-
-function boxBlur(
-  from: Float32Array, step: number, length: number, starts: number, startStep: number, radius: number,
-): Float32Array {
-  const out = new Float32Array(from.length)
-  const at  = (base: number, k: number) => from[base + Math.max(0, Math.min(length - 1, k)) * step]
-  for (let s = 0; s < starts; s++) {
-    const base = s * startStep
-    let sum = 0
-    for (let k = -radius; k <= radius; k++) sum += at(base, k)
-    for (let k = 0; k < length; k++) {
-      out[base + k * step] = sum / (radius * 2 + 1)
-      sum += at(base, k + radius + 1) - at(base, k - radius)
-    }
   }
   return out
 }

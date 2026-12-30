@@ -92,20 +92,24 @@ Pnpm monorepo with three packages:
   - `services/cuttingIcon.ts` — Generates a subject PNG via fal-ai/ideogram/v3/generate-transparent when no user photo is provided for cutting worksheets.
   - `services/backgroundRemoval.ts` — Processes a user-uploaded image data URL for cutting worksheets: checks for existing transparency, removes background via fal-ai/birefnet/v2 if needed, then normalises (crop to bounding box → proportional padding → resize to ≤1800 px). Uses `@fal-ai/client` for storage upload + model call.
   - `services/colouringPicture.ts` — Black and white drawing from Ideogram v3 for a typed interest on colouring pages.
-  - `services/lineArt.ts` — Turns any picture into colouring-page lines, in plain TypeScript (no potrace: it is GPL). Sizes in `COLOURING_LEVELS` are points on the page. After changing it, run `pnpm mock-sheets` and look at the colouring PDFs; small threshold changes can double outlines or lose eyes.
-  - `services/masks.ts` — Distance transform, grow/shrink and speck removal, shared by `outline.ts` and `lineArt.ts`.
+  - `services/lineArt.ts` — Turns any picture into colouring-page lines, in plain TypeScript (no potrace: it is GPL). Cartoons and drawings are handled here; photos go to `photoLines.ts`. Sizes in `COLOURING_LEVELS` are points on the page. After changing it, run `pnpm mock-sheets` and look at the colouring PDFs; small threshold changes can double outlines or lose eyes.
+  - `services/photoLines.ts` — Lines for photos: runs TEED on the cut-out subject, then drops weak and short lines and joins the rest to the outline. The background must be removed before TEED sees the picture.
+  - `services/teed.ts` — The TEED edge-detection model (MIT), its layers written out in TypeScript; weights in `src/models/teed.bin`. ONNX Runtime was tried: about 8× faster, but a 294 MB package and ~100 MB more memory. `teed.test.ts` checks it against scores from the original PyTorch model.
+  - `services/masks.ts` — Distance transform, grow/shrink and speck removal, shared by `outline.ts`, `lineArt.ts` and `photoLines.ts`; also thinning and blur.
   - `services/outline.ts` — Pure-TypeScript distance-transform contour tracer. Extracts alpha via sharp, applies close→fill-holes→dilate at per-difficulty margins, traces polygon edges, simplifies with Ramer–Douglas–Peucker. Returns `CuttingOutlineResult` (pathData in image-pixel coords). `CUT_LINE` holds the line's width and dashes per difficulty, in points on the page.
   - `services/uploadedImage.ts` — Turns sideways phone photos upright (EXIF) and converts WEBP, which PDFKit can't read. Uploads go through it before layout or outline tracing.
   - `services/pdf.ts` — PDFKit builds LETTER-size PDFs: `buildPdf` (maze: title + icon + activity SVG), `buildCuttingPdf`, `buildColouringPdf`, `buildWordSearchPdf`. Uses stream-based buffer collection (PDFKit doesn't support async/await directly).
   - `services/storage.ts` — (pending) Cloudflare R2 upload/download via `@aws-sdk/client-s3`.
   - `services/mockImages.ts` — Test images for offline mode, drawn in code (registration marks, odd shapes, EXIF rotation, WEBP). Every service that calls fal.ai must check `isOffline()` from `lib/offline.ts` first.
+  - `lib/lowMemory.ts` — Must stay the first import in `index.ts`. In production on Linux it restarts the process once with allocator settings that keep it under Render's 512 MB. When measuring memory, unset any `MALLOC_*` and `NODE_OPTIONS` in your shell first: they change the result a lot.
+  - `lib/oneAtATime.ts` — Queue used for drawing colouring pages, so two at once can't run out of memory.
   - `lib/logger.ts` — pino logger; pretty-printed at `debug` level in dev, JSON at `info` in production (override with `LOG_LEVEL`).
   - `scripts/` — dev-only debug scripts for the cutting outline (`generateTestImage.ts`, `testOutline.ts`). `testOutline.ts` replays the original sharp + potrace outline that `outline.ts` replaced; `potrace` is a devDependency only for it.
 
 ## Build notes
 
 - `tsc` only compiles `.ts` files — assets must be copied manually
-- Font file is copied as part of the API build: `tsc && cp -r src/fonts dist/fonts`
+- Fonts and model weights are copied as part of the API build: `tsc && cp -r src/fonts src/models dist/`
 - All internal imports must use `.js` extensions (ESM requirement) e.g. `import { foo } from './bar.js'`
 - Server binds to `process.env.PORT ?? 3001` — Render injects `PORT` automatically
 - `FRONTEND_URL` in Render must have no trailing slash or CORS will fail
@@ -186,7 +190,7 @@ Also shipped before the demo, outside this list: cutting worksheet (AI subject o
 - `fal.ai` is used for all image generation and processing
 - **Cutting worksheet — no photo:** Ideogram v3 generate-transparent (`fal-ai/ideogram/v3/generate-transparent`) produces a cartoon subject PNG with a transparent background
 - **Cutting worksheet — user photo:** birefnet/v2 (`fal-ai/birefnet/v2`) removes the background; subject is then normalised (crop + pad + resize) before outline tracing
-- **Colouring page:** Ideogram v3 text-to-image with a line-drawing prompt, or the uploaded picture through birefnet/v2; both then go through `lineArt.ts`
+- **Colouring page:** Ideogram v3 text-to-image with a line-drawing prompt, or the uploaded picture through birefnet/v2; both then go through `lineArt.ts`, which uses the TEED model on our own server for photos
 - **Maze / word-search icon:** Ideogram v3 text-to-image (`fal-ai/ideogram/v3`). An uploaded reference photo is placed on the worksheet as-is — there is no img2img step (Flux Canny is not used anywhere in this repo's history)
 - Tried and dropped: Flux Schnell failed on obscure references; Ideogram v3 remix ignored style prompts
 - In-memory icon cache exists but does not persist across server restarts — R2/KV cache is the fix
