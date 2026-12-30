@@ -37,8 +37,8 @@ interface Level {
 }
 
 export const COLOURING_LEVELS: Record<DifficultyLevel, Level> = {
-  easy:   { line: 3.6, outline: 5,   colours: 6,  minArea: 900, minHalfWidth: 7,   minContrast: 24, smooth: 3.2, minStroke: 34 },
-  medium: { line: 2.6, outline: 3.8, colours: 8,  minArea: 330, minHalfWidth: 4.5, minContrast: 19, smooth: 2.2, minStroke: 20 },
+  easy:   { line: 3.6, outline: 5,   colours: 6,  minArea: 900, minHalfWidth: 7,   minContrast: 24, smooth: 3.2, minStroke: 20 },
+  medium: { line: 2.6, outline: 3.8, colours: 8,  minArea: 330, minHalfWidth: 4.5, minContrast: 19, smooth: 2.2, minStroke: 15 },
   hard:   { line: 1.6, outline: 2.6, colours: 12, minArea: 110, minHalfWidth: 2.6, minContrast: 14, smooth: 1.3, minStroke: 11 },
 }
 
@@ -80,15 +80,16 @@ export async function toLineArt(
   }
 
   // Flat artwork has crisp edges, so faint ones are deliberate; in a photo they are shading
-  const flat = isFlatArtwork(subject.rgb, subject.mask, w, h)
+  const share = flatShare(subject.rgb, subject.mask, w, h)
+  const flat  = share > 0.8
   const level = flat ? { ...base, minContrast: base.minContrast * 0.35, colours: 14 } : base
 
-  const mask   = smoothMask(subject.mask, w, h, level.smooth * px * (flat ? 0.5 : 1.4), level.minArea * px * px * 0.4)
-  const { drawn, dots } = findDrawnLines(subject.rgb, mask, w, h, flat, (flat ? Math.max(level.minArea, 350) : 350) * px * px)
+  const mask   = smoothMask(subject.mask, w, h, level.smooth * px * (share > 0.45 ? 0.5 : 1.4), level.minArea * px * px * 0.4)
+  const { drawn, centre, dots, outlined } = findDrawnLines(subject.rgb, mask, w, h, share, level.minArea * px * px, 350 * px * px)
   const lab    = await flattenedLab(subject.rgb, mask, drawn, w, h, Math.max(1.5, level.smooth * px * 0.7))
   const labels = findShapes(lab, mask, drawn, w, h, level, px)
 
-  const ink = drawLines(labels, mask, drawn, dots, w, h, level, px, flat)
+  const ink = drawLines(labels, mask, drawn, centre, dots, w, h, level, px, flat || outlined)
   const png = await render(ink, w, h, px)
 
   const shapes = new Set(labels).size - 1   // not counting the surround
@@ -204,7 +205,7 @@ function smoothMask(mask: Uint8Array, w: number, h: number, sigma: number, minHo
 }
 
 /** Share of the subject's pixels that match their neighbours almost exactly. */
-function isFlatArtwork(rgb: Uint8Array, mask: Uint8Array, w: number, h: number): boolean {
+function flatShare(rgb: Uint8Array, mask: Uint8Array, w: number, h: number): number {
   let same = 0
   let total = 0
   for (let i = 0; i < mask.length - w - 1; i++) {
@@ -216,7 +217,7 @@ function isFlatArtwork(rgb: Uint8Array, mask: Uint8Array, w: number, h: number):
     }
     if (step <= 3) same++
   }
-  return total > 0 && same / total > 0.8
+  return total > 0 ? same / total : 0
 }
 
 // ─── 2. Lines already in the picture ──────────────────────────────────────────
@@ -229,8 +230,10 @@ const DRAWN_MAX_LUMA   = 75    // a drawn line is dark
  * Photos have to clear a higher bar, or every shadow and crease becomes a line.
  */
 function findDrawnLines(
-  rgb: Uint8Array, mask: Uint8Array, w: number, h: number, flat: boolean, maxDot: number,
-): { drawn: Uint8Array; dots: Uint8Array } {
+  rgb: Uint8Array, mask: Uint8Array, w: number, h: number,
+  flatShare: number, minArea: number, usualDot: number,
+): { drawn: Uint8Array; centre: Uint8Array; dots: Uint8Array; outlined: boolean } {
+  const flat = flatShare > 0.8
   const luma = new Float32Array(w * h)
   for (let i = 0; i < luma.length; i++) {
     luma[i] = mask[i] === 1 ? 0.299 * rgb[i * 3] + 0.587 * rgb[i * 3 + 1] + 0.114 * rgb[i * 3 + 2] : 255
@@ -244,10 +247,32 @@ function findDrawnLines(
   for (let i = 0; i < drawn.length; i++) {
     drawn[i] = mask[i] === 1 && soft[i] < DRAWN_MAX_LUMA && closed[i] - soft[i] > contrast ? 1 : 0
   }
-  return {
-    drawn: removeSmallComponents(drawn, w, h, 16),
-    dots:  solidDots(soft, mask, flat ? 62 : 45, maxDot, w, h),
+  const kept   = removeSmallComponents(drawn, w, h, 16)
+  const centre = thin(kept, w, h)
+  const dark   = Uint8Array.from(soft, (v, i) => (mask[i] === 1 && v < DRAWN_MAX_LUMA ? 1 : 0))
+
+  // Comic art: outlines nearly everywhere, over colours that are flat apart from grain or
+  // JPEG noise. A photo can have as many dark lines, but never the flat colours.
+  const length   = centre.reduce((sum, v) => sum + v, 0)
+  const outlined = flatShare > 0.45 && length > 5 * Math.sqrt(mask.reduce((sum, v) => sum + v, 0))
+
+  const cartoon = flat || outlined
+  const maxLuma = cartoon ? 62 : 45
+  const maxDot  = cartoon ? Math.max(minArea, usualDot) : usualDot
+  const dots    = solidDots(dark, soft, maxLuma, maxDot, 1.5, 0, w, h)
+  if (outlined) {
+    // A nose is often joined to the mouth or the outline. Cut away everything as thin as
+    // a line, and judge what is left as a spot of its own.
+    const depth  = squaredDistanceToValue(dark, w, h, 0)
+    const widths = [...depth].filter((_, i) => centre[i] === 1).sort((a, b) => a - b)
+    const usual  = Math.max(2.4, Math.sqrt(widths[Math.floor(widths.length / 2)] ?? 0))
+    const reach  = usual * 1.7
+    const core   = Uint8Array.from(depth, d => (d > reach * reach ? 1 : 0))
+    const spots  = dilateMask(core, w, h, reach).map((v, i) => v & dark[i])
+    // Places where lines cross are thicker too, though never this much
+    solidDots(spots, soft, maxLuma, maxDot, 1.9, usual * 2.6, w, h).forEach((v, i) => { if (v === 1) dots[i] = 1 })
   }
+  return { drawn: kept, centre, dots, outlined }
 }
 
 /** Largest or smallest value within `radius` across and down (van Herk's method). */
@@ -579,8 +604,8 @@ function roundOff(labels: Int32Array, mask: Uint8Array, w: number, h: number, si
 // ─── 5. Drawing ───────────────────────────────────────────────────────────────
 
 function drawLines(
-  labels: Int32Array, mask: Uint8Array, drawn: Uint8Array, dots: Uint8Array,
-  w: number, h: number, level: Level, px: number, flat: boolean,
+  labels: Int32Array, mask: Uint8Array, drawn: Uint8Array, centre: Uint8Array, dots: Uint8Array,
+  w: number, h: number, level: Level, px: number, cartoon: boolean,
 ): Uint8Array {
   const inner = borderPixels(labels, w, h)
   const outer = new Uint8Array(w * h)
@@ -591,13 +616,21 @@ function drawLines(
   const toInner = squaredDistanceToValue(inner, w, h, 1)
   const toOuter = squaredDistanceToValue(outer, w, h, 1)
 
-  // Drawn lines that already became a border would otherwise be drawn twice
-  const apart  = DRAWN_HALF_WIDTH * 1.3
-  const centre = thin(drawn, w, h)
-  for (let i = 0; i < centre.length; i++) {
-    if (dots[i] === 1 || toInner[i] < apart * apart || toOuter[i] < apart * apart) centre[i] = 0
-  }
-  const strokes  = removeShortStrokes(centre, w, h, level.minStroke * px, flat ? Infinity : 2.2)
+  // A drawn line that already became a border would otherwise be drawn twice. The border
+  // runs somewhere inside the drawn line, so that is how far away to look for it.
+  const width = squaredDistanceToValue(drawn, w, h, 0)
+  const beforeCut = centre.map((v, i) => (dots[i] === 1 ? 0 : v))
+  const apart = beforeCut.map((v, i) => {
+    if (v === 0) return 0
+    const reach = Math.sqrt(width[i]) + 3
+    return toInner[i] > reach * reach && toOuter[i] > (reach + 2) ** 2 ? 1 : 0
+  })
+  // In a cartoon every line was put there on purpose. In a photo only the long, simple ones
+  // are worth keeping; the rest are creases and shadows.
+  const toBorder   = toInner.map((d, i) => Math.min(d, toOuter[i]))
+  const strokes    = cartoon
+    ? joinToBorders(removeShortStrokes(apart, w, h, level.minStroke * px, Infinity), beforeCut, toBorder, w, h)
+    : removeShortStrokes(apart, w, h, level.minStroke * px * 1.7, 2.2)
   const toStroke = squaredDistanceToValue(strokes, w, h, 1)
 
   const half      = (level.line * px) / 2
@@ -617,9 +650,9 @@ function drawLines(
  * its eyes looks wrong, so they stay solid black.
  */
 function solidDots(
-  luma: Float32Array, mask: Uint8Array, maxLuma: number, maxArea: number, w: number, h: number,
+  dark: Uint8Array, luma: Float32Array, maxLuma: number, maxArea: number, maxSpread: number, minReach: number,
+  w: number, h: number,
 ): Uint8Array {
-  const dark    = Uint8Array.from(luma, (v, i) => (mask[i] === 1 && v < DRAWN_MAX_LUMA ? 1 : 0))
   const patches = connectedLabels(Int32Array.from(dark, d => (d === 1 ? 1 : -1)), w, h, 38)
   const count   = patches.reduce((max, l) => Math.max(max, l), -1) + 1
   const area    = new Float64Array(count)
@@ -636,7 +669,8 @@ function solidDots(
   return Uint8Array.from(patches, l =>
     l >= 0
     && area[l] < maxArea
-    && area[l] < Math.PI * reach2[l] * 1.5
+    && reach2[l] >= minReach * minReach
+    && area[l] < Math.PI * reach2[l] * maxSpread
     && light[l] / area[l] < maxLuma ? 1 : 0)
 }
 
@@ -679,6 +713,38 @@ function thin(mask: Uint8Array, w: number, h: number): Uint8Array {
       active = active.filter(i => out[i] === 1)
     }
   }
+  return out
+}
+
+/**
+ * Carries each line straight on to the border it was cut off from. `path` holds the lines
+ * before cutting, and `distance` the squared distance to the nearest border.
+ */
+function joinToBorders(lines: Uint8Array, path: Uint8Array, distance: ArrayLike<number>, w: number, h: number): Uint8Array {
+  const out = lines.slice()
+  const around = (i: number) => {
+    const x = i % w
+    const y = (i - x) / w
+    const found: number[] = []
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny++) {
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx++) {
+        if (ny * w + nx !== i) found.push(ny * w + nx)
+      }
+    }
+    return found
+  }
+  lines.forEach((v, start) => {
+    if (v === 0 || !around(start).some(n => path[n] === 1 && lines[n] === 0)) return
+    let i = start
+    while (distance[i] > 0) {
+      // Straight steps win ties, or the line would bend as it reaches a level edge
+      const cost = (n: number) => distance[n] + (Math.abs(n - i) === 1 || Math.abs(n - i) === w ? 0 : 0.1)
+      const next = around(i).reduce((best, n) => (cost(n) < cost(best) ? n : best))
+      if (distance[next] >= distance[i]) break
+      out[next] = 1
+      i = next
+    }
+  })
   return out
 }
 

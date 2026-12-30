@@ -15,7 +15,27 @@ async function draw(name: string, difficulty: DifficultyLevel = 'easy') {
     isInk: (x: number, y: number) => data[Math.round(y * info.height) * info.width + Math.round(x * info.width)] < 128,
     inkShare: data.reduce((n, v) => n + (v < 128 ? 1 : 0), 0) / data.length,
     enclosed: enclosedAreas(data, info.width, info.height),
+    /** Share of the drawing taken up by the white area at a point: small if lines close it off. */
+    roomAt: (x: number, y: number) =>
+      whiteArea(data, info.width, info.height, Math.round(y * info.height) * info.width + Math.round(x * info.width)) / data.length,
   }
+}
+
+function whiteArea(data: Buffer, w: number, h: number, start: number): number {
+  if (data[start] < 128) return 0
+  const seen  = new Uint8Array(w * h)
+  const stack = [start]
+  seen[start] = 1
+  let size = 0
+  while (stack.length > 0) {
+    const i = stack.pop()!
+    const x = i % w
+    size++
+    for (const n of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+      if (n >= 0 && n < w * h && seen[n] === 0 && data[n] >= 128) { seen[n] = 1; stack.push(n) }
+    }
+  }
+  return size
 }
 
 /** White areas that the lines completely close off from the paper around them. */
@@ -73,6 +93,27 @@ describe('toLineArt on outlined cartoons', () => {
   it('draws a black outline once, not as two lines', async () => {
     expect((await draw('hole', 'hard')).enclosed).toBe(2)    // the ring and its hole
     expect((await draw('pieces', 'hard')).enclosed).toBe(3)
+  })
+})
+
+describe.each(['easy', 'medium', 'hard'] as const)('toLineArt on comic art, %s', (difficulty) => {
+  it('keeps the whole face: eyes, a nose joined to other lines, and mouth', async () => {
+    const hero = await draw('comic', difficulty)
+    expect(hero.isInk(0.7, 0.195)).toBe(true)
+    expect(hero.isInk(0.777, 0.167)).toBe(true)
+    // The nose is solid, not just an outline
+    for (const [dx, dy] of [[0, 0], [-0.008, 0], [0.008, 0], [0, -0.01], [0, 0.01]]) {
+      expect(hero.isInk(0.75 + dx, 0.264 + dy)).toBe(true)
+    }
+    expect([0.325, 0.33, 0.335, 0.34, 0.345, 0.35].some(y => hero.isInk(0.758, y))).toBe(true)
+  })
+
+  it('keeps small shapes whole: the fish emblem and an ear', async () => {
+    const hero = await draw('comic', difficulty)
+    for (const [x, y] of [[0.579, 0.469], [0.517, 0.492], [0.621, 0.103]]) {
+      expect(hero.roomAt(x, y)).toBeGreaterThan(0)
+      expect(hero.roomAt(x, y)).toBeLessThan(0.005)
+    }
   })
 })
 

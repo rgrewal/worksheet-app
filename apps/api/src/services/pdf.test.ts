@@ -20,7 +20,7 @@ const EDGE   = 36   // half an inch, a safe margin for home and school printers
 
 /** Upright width ÷ height of each test picture. */
 const SHAPE: Record<string, number> = {
-  'wide': 3, 'tall': 1 / 3, 'off-centre': 1.4,
+  'wide': 3, 'tall': 1 / 3, 'off-centre': 1.4, 'comic': 4 / 3,
   'photo-landscape': 4 / 3, 'photo-portrait': 3 / 4, 'photo-sideways': 3 / 4, 'photo-webp': 4 / 3,
 }
 

@@ -45,6 +45,7 @@ export const MOCK_IMAGES: Record<string, MockImage> = {
   'cartoon':  generated('Flat colours with no outlines', () => svgPng(1024, 1024, CARTOON)),
   'outlined': generated('Cartoon with black outlines and dot eyes', () => svgPng(1024, 1024, OUTLINED)),
   'line-art': generated('Black and white drawing with solid wheels and specks', () => svgPng(1024, 1024, LINE_ART)),
+  'comic':    generated('Comic hero with a nose joined to the mouth, an emblem and black shadows', comicHero),
   'shiny':    generated('Shaded ball with a bright highlight', () => svgPng(1024, 1024, SHINY)),
 
   // ── Photos: no transparency, so the background would normally be removed ─
@@ -255,3 +256,32 @@ const SHINY = `
     </radialGradient>
   </defs>
   <circle cx="512" cy="512" r="430" fill="url(#ball)"/>`
+
+// Drawn at 1200 x 900, flying up to the right
+const PEN = 'stroke="#111" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"'
+const COMIC = `<g transform="rotate(-14 600 450)">
+<path d="M330 520C230 520 150 590 60 560C110 640 260 640 370 580Z" fill="#8b5a34" ${PEN}/>
+<g ${PEN}><path d="M330 395L215 370L245 410L170 420L245 445L205 485L330 465Z" fill="#ff8c1a"/><path d="M325 412L262 405L280 428L330 445Z" fill="#ffe066"/></g>
+<rect x="320" y="372" width="230" height="110" rx="45" fill="#9aa5b1" ${PEN}/><path d="M390 372V482M455 372V482" ${PEN} fill="none"/>
+<path d="M420 560C360 600 300 640 262 700L330 745C380 690 440 650 500 625Z" fill="#1f8a8a" ${PEN}/><path d="M262 700L205 735C190 775 250 800 290 785L330 745Z" fill="#e4572e" ${PEN}/>
+<path d="M340 470C420 420 640 420 760 470C800 520 780 590 720 620C600 660 420 640 350 580C325 550 325 500 340 470Z" fill="#27a5a5" ${PEN}/>
+<path d="M360 590C450 645 610 655 722 618C745 606 765 585 772 565C660 612 480 612 352 560Z" fill="#111"/>
+<path d="M560 470C640 455 710 465 750 485C765 520 755 555 720 575C660 590 600 585 560 565C540 535 540 500 560 470Z" fill="#f6e7c1" ${PEN}/>
+<path d="M600 522C630 495 670 495 695 522C670 549 630 549 600 522ZM600 522L575 500V544Z" fill="#e4572e" stroke="#111" stroke-width="6" stroke-linejoin="round"/>
+<path d="M770 440C720 400 640 385 560 345C520 330 470 340 430 320C450 370 520 385 560 400C620 430 690 470 750 500Z" fill="#f2c230" ${PEN}/>
+<path d="M700 590C790 600 880 590 960 560L945 505C880 525 800 530 735 520Z" fill="#27a5a5" ${PEN}/><path d="M945 498C990 480 1050 485 1062 520C1070 560 1010 590 958 570Z" fill="#f2c230" ${PEN}/><path d="M1000 500L1035 512M1002 530L1040 536" ${PEN} fill="none"/>
+<circle cx="765" cy="300" r="34" fill="#8b5a34" ${PEN}/><circle cx="925" cy="305" r="34" fill="#8b5a34" ${PEN}/>
+<path d="M715 400C710 310 770 265 845 265C925 265 985 320 978 405C972 480 910 515 845 515C780 515 722 475 715 400Z" fill="#a56a3e" ${PEN}/>
+<path d="M775 440C790 405 830 400 850 415C870 400 915 405 928 440C930 485 890 505 850 505C810 505 772 485 775 440Z" fill="#f6e7c1" ${PEN}/>
+<path d="M722 345C780 325 910 325 972 345V385C910 372 780 372 722 385Z" fill="#5b3a8c" ${PEN}/>
+<circle cx="800" cy="360" r="46" fill="#cfefff" ${PEN}/><circle cx="902" cy="360" r="46" fill="#cfefff" ${PEN}/><circle cx="812" cy="364" r="15" fill="#111"/><circle cx="892" cy="364" r="15" fill="#111"/>
+<ellipse cx="850" cy="424" rx="24" ry="16" fill="#111"/><path d="M850 440V458M815 462Q850 490 888 462" ${PEN} fill="none"/>
+</g>`
+
+/** Saved as a JPEG first, because comic art from the web comes with that noise in its flat colours. */
+async function comicHero(): Promise<Buffer> {
+  const drawing = svgDoc(1200, 900, COMIC)
+  const colours = await sharp(drawing).flatten({ background: '#8a8577' }).jpeg({ quality: 88 }).toBuffer()
+  const alpha   = await sharp(drawing).ensureAlpha().extractChannel('alpha').toBuffer()
+  return sharp(colours).joinChannel(alpha).png().toBuffer()
+}

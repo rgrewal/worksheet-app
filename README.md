@@ -82,7 +82,7 @@ puts its name in the interest field; any other interest uses `square`.
 | `off-centre` | A small subject in a large empty picture |
 | `pieces`, `hole`, `thin`, `soft-edge` | Cutting outlines around awkward shapes |
 | `pale` | A white subject on white paper |
-| `cartoon`, `outlined`, `line-art`, `shiny` | Colouring pages: flat colours, black outlines and eyes, solid black areas, shading |
+| `cartoon`, `outlined`, `comic`, `line-art`, `shiny` | Colouring pages: flat colours, outlines and eyes, comic art with a whole face, solid black areas, shading |
 | `photo-landscape`, `photo-portrait` | Uploads that still have their background |
 | `photo-sideways` | Phone photos stored sideways with an EXIF rotation tag |
 | `photo-webp` | WEBP uploads |
@@ -187,7 +187,7 @@ npx tsx src/scripts/testOutline.ts
 2. Find lines already drawn in the picture, such as a cartoon's black outlines.
 3. Flatten the rest into a few colours and split it into shapes.
 4. Merge shapes that are too small or too narrow to colour, or that are only separated by soft shading.
-5. Draw the shape borders and the outline. Small dark round marks, such as eyes, stay solid.
+5. Draw the shape borders and the outline. Small dark round marks, such as eyes and noses, stay solid.
 
 Difficulty sets line thickness, the smallest shape and how much detail survives (`COLOURING_LEVELS`,
 in points on the page). A picture that is already a black and white drawing keeps its own lines,
