@@ -6,7 +6,9 @@ import { zValidator } from '@hono/zod-validator'
 import { WorksheetSpec, WORD_SEARCH_DIFFICULTY } from '@worksheet/shared'
 import { generateMaze, mazeToSvg } from './services/maze.js'
 import { fetchOrGenerateIcon, type IconGenerationOptions } from './services/icons.js'
-import { buildPdf, buildCuttingPdf, buildWordSearchPdf } from './services/pdf.js'
+import { buildPdf, buildColouringPdf, buildCuttingPdf, buildWordSearchPdf, COLOURING_BOX } from './services/pdf.js'
+import { generateColouringPicture } from './services/colouringPicture.js'
+import { toLineArt } from './services/lineArt.js'
 import { generateCuttingIcon } from './services/cuttingIcon.js'
 import { generateCuttingOutline } from './services/outline.js'
 import { prepareReferenceImageFromDataUrl } from './services/backgroundRemoval.js'
@@ -91,6 +93,26 @@ app.post(
         return c.newResponse(new Uint8Array(pdfBytes), 200, {
           'Content-Type': 'application/pdf',
           'Content-Disposition': `inline; filename="${pdfSlug(spec)}-cutting.pdf"`,
+          'Cache-Control': 'public, max-age=3600',
+        })
+      }
+
+      if (spec.activity === 'colouring') {
+        logger.info({ hasRef: !!spec.referenceImageDataUrl }, 'colouring: getting picture')
+        const picture = spec.referenceImageDataUrl
+          ? await prepareReferenceImageFromDataUrl(spec.referenceImageDataUrl)
+          : await generateColouringPicture(spec.interest, spec.difficulty)
+
+        logger.info({ byteLength: picture.length }, 'colouring: drawing lines')
+        const lineArt = await toLineArt(picture, spec.difficulty, COLOURING_BOX)
+
+        logger.info({ shapes: lineArt.shapes }, 'colouring: rendering PDF')
+        const pdfBytes = await buildColouringPdf({ spec, lineArt })
+        logger.info({ bytes: pdfBytes.length }, 'colouring: PDF complete')
+
+        return c.newResponse(new Uint8Array(pdfBytes), 200, {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `inline; filename="${pdfSlug(spec)}-colouring.pdf"`,
           'Cache-Control': 'public, max-age=3600',
         })
       }

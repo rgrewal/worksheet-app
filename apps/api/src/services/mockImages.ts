@@ -41,6 +41,12 @@ export const MOCK_IMAGES: Record<string, MockImage> = {
   'soft-edge':  generated('Blurry edge and a faint shadow', () => svgPng(1024, 1024, SOFT_EDGE)),
   'pale':       generated('White subject that nearly vanishes on paper', () => svgPng(1024, 1024, PALE)),
 
+  // ── Colouring pages ──────────────────────────────────────────────────────
+  'cartoon':  generated('Flat colours with no outlines', () => svgPng(1024, 1024, CARTOON)),
+  'outlined': generated('Cartoon with black outlines and dot eyes', () => svgPng(1024, 1024, OUTLINED)),
+  'line-art': generated('Black and white drawing with solid wheels and specks', () => svgPng(1024, 1024, LINE_ART)),
+  'shiny':    generated('Shaded ball with a bright highlight', () => svgPng(1024, 1024, SHINY)),
+
   // ── Photos: no transparency, so the background would normally be removed ─
   'photo-landscape': upload('Landscape photo with a background', 'image/jpeg', () => photo(1600, 1200).jpeg().toBuffer()),
   'photo-portrait':  upload('Portrait photo with a background', 'image/jpeg', () => photo(1200, 1600).jpeg().toBuffer()),
@@ -213,3 +219,39 @@ const PALE = `
   <circle cx="512" cy="600" r="300" fill="#ffffff"/>
   <circle cx="512" cy="270" r="190" fill="#fdfdfd"/>
   <circle cx="450" cy="240" r="16" fill="#e5e5e5"/><circle cx="574" cy="240" r="16" fill="#e5e5e5"/>`
+
+/** Body, cab, window, two tyres and two hubs: seven shapes. */
+const CARTOON = `
+  <rect x="80" y="330" width="560" height="380" rx="30" fill="#e23b3b"/>
+  <path d="M640 430H800L940 570V710H640Z" fill="#f6b73c"/>
+  <path d="M700 480H785L860 560H700Z" fill="#9fd8f5"/>
+  <circle cx="270" cy="720" r="120" fill="#2b2f36"/><circle cx="270" cy="720" r="55" fill="#c9d1d9"/>
+  <circle cx="760" cy="720" r="120" fill="#2b2f36"/><circle cx="760" cy="720" r="55" fill="#c9d1d9"/>`
+
+/** Both halves of the face are the same colour, so only the drawn lines separate anything. */
+const OUTLINED = `
+  <g stroke="#111111" stroke-width="16" stroke-linecap="round">
+    <circle cx="512" cy="530" r="380" fill="#ffd84d"/>
+    <path d="M512 156V430" fill="none"/>
+    <path d="M330 690Q512 830 694 690" fill="none"/>
+  </g>
+  <circle cx="370" cy="500" r="26" fill="#111111"/><circle cx="654" cy="500" r="26" fill="#111111"/>`
+
+const LINE_ART = `
+  <rect width="1024" height="1024" fill="#ffffff"/>
+  <g stroke="#000000" stroke-width="12" fill="none">
+    <rect x="120" y="340" width="500" height="340"/>
+    <path d="M620 440H780L900 560V680H620"/>
+  </g>
+  <circle cx="280" cy="700" r="110" fill="#000000"/><circle cx="280" cy="700" r="40" fill="#ffffff"/>
+  <circle cx="760" cy="700" r="110" fill="#000000"/><circle cx="760" cy="700" r="40" fill="#ffffff"/>
+  <g fill="#000000"><circle cx="200" cy="420" r="3"/><circle cx="450" cy="450" r="2"/><circle cx="700" cy="520" r="3"/></g>`
+
+const SHINY = `
+  <defs>
+    <radialGradient id="ball" cx="0.35" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.2" stop-color="#ff8f7a"/>
+      <stop offset="0.6" stop-color="#d92b1c"/><stop offset="1" stop-color="#5e0d06"/>
+    </radialGradient>
+  </defs>
+  <circle cx="512" cy="512" r="430" fill="url(#ball)"/>`

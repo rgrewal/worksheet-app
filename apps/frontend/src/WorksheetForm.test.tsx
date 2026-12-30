@@ -47,6 +47,19 @@ describe('WorksheetForm - image upload flow', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
 
+  it('submits a photo on its own, with no interest typed', async () => {
+    const fetchMock = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<WorksheetForm />)
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'colouring')
+    await triggerImageUpload()
+    await user.click(await screen.findByRole('button', { name: /make worksheet/i }))
+    vi.unstubAllGlobals()
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
+    expect(body).toMatchObject({ activity: 'colouring', interest: '', referenceImageDataUrl: 'data:image/jpeg;base64,abc' })
+  })
+
   it('Remove button resets image state', async () => {
     const user = userEvent.setup()
     render(<WorksheetForm />)

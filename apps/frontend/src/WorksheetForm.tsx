@@ -105,7 +105,7 @@ export default function WorksheetForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!interest.trim()) return
+    if (!interest.trim() && !referenceImage) return
 
     const submittedWordSearchWords = activity === 'word-search'
       ? mergeWordSearchWords(wordSearchWords, wordSearchInput)
@@ -213,6 +213,7 @@ export default function WorksheetForm() {
                     { value: 'maze',     label: 'Maze',     enabled: true },
                     { value: 'cutting',  label: 'Cutting',  enabled: true },
                     { value: 'word-search', label: 'Word Search', enabled: true },
+                    { value: 'colouring', label: 'Colouring', enabled: true },
                     { value: 'counting', label: 'Counting', enabled: !import.meta.env.PROD },
                     { value: 'tracing',  label: 'Tracing',  enabled: !import.meta.env.PROD },
                     { value: 'matching', label: 'Matching', enabled: !import.meta.env.PROD },
@@ -311,6 +312,11 @@ export default function WorksheetForm() {
                   </button>
                 </div>
               )}
+              {activity === 'colouring' && (
+                <p className="mt-1.5 text-xs text-gray-500">
+                  Cartoons, vehicles and toys work best. Furry animals and people don't trace well from a photo.
+                </p>
+              )}
             </div>
 
             <button
@@ -341,7 +347,7 @@ export default function WorksheetForm() {
                 className="flex-1 text-center bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium py-2.5 rounded-lg transition">
                 Open PDF
               </a>
-              <a href={pdfUrl} download={`${interest}-${activity}.pdf`}
+              <a href={pdfUrl} download={`${interest.trim() || 'worksheet'}-${activity}.pdf`}
                 className="flex-1 text-center border border-gray-200 text-gray-700 hover:bg-gray-50 text-sm font-medium py-2.5 rounded-lg transition">
                 Download
               </a>

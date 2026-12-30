@@ -14,11 +14,13 @@ import { fileURLToPath } from 'url'
 import { WorksheetSpec, WORD_SEARCH_DIFFICULTY } from '@worksheet/shared'
 import { prepareReferenceImageFromDataUrl } from '../services/backgroundRemoval.js'
 import { generateCuttingIcon } from '../services/cuttingIcon.js'
+import { generateColouringPicture } from '../services/colouringPicture.js'
 import { fetchOrGenerateIcon } from '../services/icons.js'
+import { toLineArt } from '../services/lineArt.js'
 import { generateMaze, mazeToSvg } from '../services/maze.js'
 import { attachMockUpload, MOCK_IMAGES } from '../services/mockImages.js'
 import { generateCuttingOutline } from '../services/outline.js'
-import { buildCuttingPdf, buildPdf, buildWordSearchPdf } from '../services/pdf.js'
+import { buildColouringPdf, buildCuttingPdf, buildPdf, buildWordSearchPdf, COLOURING_BOX } from '../services/pdf.js'
 import { generateWordSearch, wordSearchToSvg } from '../services/wordSearch.js'
 
 process.env.OFFLINE_MODE = 'true'
@@ -42,13 +44,15 @@ for (const name of names) {
   await save(name, 'word-search', wordSearchSheet)
   await save(name, 'cutting-easy', (spec) => cuttingSheet({ ...spec, difficulty: 'easy' }))
   await save(name, 'cutting-hard', (spec) => cuttingSheet({ ...spec, difficulty: 'hard' }))
+  await save(name, 'colouring-easy', (spec) => colouringSheet({ ...spec, difficulty: 'easy' }))
+  await save(name, 'colouring-hard', (spec) => colouringSheet({ ...spec, difficulty: 'hard' }))
 }
 
 console.log(`\n${OUT_DIR}`)
 process.exitCode = failures > 0 ? 1 : 0
 
 async function save(name: string, kind: string, build: (spec: WorksheetSpec) => Promise<Buffer>) {
-  const activity = kind.startsWith('cutting') ? 'cutting' : kind
+  const activity = kind.replace(/-(easy|hard)$/, '')
   try {
     const spec = await attachMockUpload(WorksheetSpec.parse({ interest: name, activity, wordSearchWords: WORDS }))
     await writeFile(path.join(OUT_DIR, `${name}-${kind}.pdf`), await build(spec))
@@ -77,4 +81,11 @@ async function cuttingSheet(spec: WorksheetSpec): Promise<Buffer> {
     : await generateCuttingIcon(spec.interest)
   const outline = await generateCuttingOutline(pngBuffer, spec.difficulty)
   return buildCuttingPdf({ spec, pngBuffer, outline })
+}
+
+async function colouringSheet(spec: WorksheetSpec): Promise<Buffer> {
+  const picture = spec.referenceImageDataUrl
+    ? await prepareReferenceImageFromDataUrl(spec.referenceImageDataUrl)
+    : await generateColouringPicture(spec.interest, spec.difficulty)
+  return buildColouringPdf({ spec, lineArt: await toLineArt(picture, spec.difficulty, COLOURING_BOX) })
 }

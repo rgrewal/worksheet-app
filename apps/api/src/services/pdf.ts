@@ -7,6 +7,7 @@ import type { WorksheetSpec, Icon, WordSearchData } from '@worksheet/shared'
 import logger from '../lib/logger.js'
 import { getCornerImage } from './cornerImages.js'
 import { CUT_LINE, type CuttingOutlineResult } from './outline.js'
+import type { LineArt } from './lineArt.js'
 import { normaliseUploadedImage } from './uploadedImage.js'
 
 interface GapPosition {
@@ -358,6 +359,82 @@ export async function buildCuttingPdf(opts: {
     doc.restore()
 
     // ── Footer ─────────────────────────────────────────────────────────────
+    doc
+      .fontSize(8)
+      .font('Helvetica')
+      .fillColor('#aaaaaa')
+      .text('worksheetapp.com', MARGIN, PAGE_H - MARGIN + 8, {
+        width: CONTENT_W,
+        align: 'center',
+      })
+
+    doc.end()
+  })
+}
+
+// ─── Colouring PDF builder ────────────────────────────────────────────────────
+
+/** Where the drawing goes: everything below the title, inside the margins. */
+const COLOURING_TOP = MARGIN + 32 + 16 + 6
+export const COLOURING_BOX = {
+  width:  CONTENT_W - 12,
+  height: PAGE_H - MARGIN - 6 - COLOURING_TOP,
+}
+
+export async function buildColouringPdf(opts: { spec: WorksheetSpec; lineArt: LineArt }): Promise<Buffer> {
+  const { spec, lineArt } = opts
+
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({
+      size: 'LETTER',
+      margin: 0,
+      info: {
+        Title: `${spec.interest} colouring page`.trim(),
+        Author: 'WorksheetApp',
+      },
+    })
+
+    const chunks: Uint8Array[] = []
+    doc.on('data', (chunk: Uint8Array) => chunks.push(chunk))
+    doc.on('end', () => resolve(Buffer.from(Buffer.concat(chunks))))
+    doc.on('error', reject)
+
+    let titleFont = 'Helvetica-Bold'
+    try {
+      doc.registerFont('Nunito-Bold', FONT_NUNITO)
+      titleFont = 'Nunito-Bold'
+    } catch {
+      // font file not found, Helvetica keeps things running
+    }
+
+    const CORNER_SIZE = 44
+    SVGtoPDF(doc, getCornerImage(spec.interest), PAGE_W - MARGIN - CORNER_SIZE, 4, {
+      width: CORNER_SIZE,
+      height: CORNER_SIZE,
+    })
+
+    doc
+      .fontSize(22)
+      .font(titleFont)
+      .fillColor('#111111')
+      .text(worksheetTitle(spec.childName, 'Colouring', spec.interest), MARGIN, MARGIN, {
+        width: CONTENT_W,
+        align: 'center',
+      })
+
+    doc
+      .moveTo(MARGIN, MARGIN + 32)
+      .lineTo(PAGE_W - MARGIN, MARGIN + 32)
+      .lineWidth(1)
+      .strokeColor('#cccccc')
+      .stroke()
+
+    doc.image(lineArt.png, (PAGE_W - COLOURING_BOX.width) / 2, COLOURING_TOP, {
+      fit: [COLOURING_BOX.width, COLOURING_BOX.height],
+      align: 'center',
+      valign: 'center',
+    })
+
     doc
       .fontSize(8)
       .font('Helvetica')

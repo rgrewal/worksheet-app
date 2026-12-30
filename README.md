@@ -7,10 +7,10 @@ a print-ready PDF built around it. It is for teachers and other educational prof
 especially those working with neurodivergent children. Their special interests can be very niche,
 and a worksheet built around that interest is one a student will actually want to do.
 
-Today it makes mazes, word searches and cutting-practice sheets. The child's first name (optional)
+Today it makes mazes, word searches, cutting-practice sheets and colouring pages. The child's first name (optional)
 goes in the title, and a photo of the thing they're into (their own toy truck, say) can replace the
 generated picture. The app doesn't store or log the name or the photo; a photo used for a cutting
-sheet is sent to fal.ai to remove its background.
+sheet or colouring page is sent to fal.ai to remove its background.
 
 AI image generation (fal.ai) supplies the artwork. The puzzles, the cutting outline and the PDF
 layout are generated in code.
@@ -82,6 +82,7 @@ puts its name in the interest field; any other interest uses `square`.
 | `off-centre` | A small subject in a large empty picture |
 | `pieces`, `hole`, `thin`, `soft-edge` | Cutting outlines around awkward shapes |
 | `pale` | A white subject on white paper |
+| `cartoon`, `outlined`, `line-art`, `shiny` | Colouring pages: flat colours, black outlines and eyes, solid black areas, shading |
 | `photo-landscape`, `photo-portrait` | Uploads that still have their background |
 | `photo-sideways` | Phone photos stored sideways with an EXIF rotation tag |
 | `photo-webp` | WEBP uploads |
@@ -121,6 +122,9 @@ worksheet-app/
 │           │   ├── cuttingIcon.ts       # Ideogram text-to-image for cutting worksheets
 │           │   ├── backgroundRemoval.ts # fal-ai/birefnet/v2 + subject normalisation
 │           │   ├── mockImages.ts        # Test images for offline mode
+│           │   ├── colouringPicture.ts  # Ideogram black and white drawing for colouring pages
+│           │   ├── lineArt.ts           # Turns any picture into colouring-page lines
+│           │   ├── masks.ts             # Pixel-mask helpers for outline.ts and lineArt.ts
 │           │   ├── outline.ts           # Cutting outline: distance-transform contour tracer
 │           │   └── pdf.ts               # PDFKit worksheet builder
 │           └── scripts/
@@ -174,6 +178,24 @@ apps/api/src/scripts/test-images/
 cd apps/api
 npx tsx src/scripts/testOutline.ts
 ```
+
+## Colouring page — how the lines are made
+
+`services/lineArt.ts` does this in code, with no AI and no GPL tracing library:
+
+1. Find the subject, from transparency or a plain white surround.
+2. Find lines already drawn in the picture, such as a cartoon's black outlines.
+3. Flatten the rest into a few colours and split it into shapes.
+4. Merge shapes that are too small or too narrow to colour, or that are only separated by soft shading.
+5. Draw the shape borders and the outline. Small dark round marks, such as eyes, stay solid.
+
+Difficulty sets line thickness, the smallest shape and how much detail survives (`COLOURING_LEVELS`,
+in points on the page). A picture that is already a black and white drawing keeps its own lines,
+evened out, with solid black areas hollowed. That is the normal case for a typed interest, where
+Ideogram draws the page.
+
+It works well on cartoons, vehicles, toys and other things with clear edges. Fur, hair and faces have
+no clean edges to follow, so photos of animals and people come out poorly.
 
 ## Cutting worksheet — user photo flow
 

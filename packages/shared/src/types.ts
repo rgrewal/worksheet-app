@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const ActivityType = z.enum(['maze', 'cutting', 'tracing', 'counting', 'matching', 'word-search'])
+export const ActivityType = z.enum(['maze', 'cutting', 'tracing', 'counting', 'matching', 'word-search', 'colouring'])
 export type ActivityType = z.infer<typeof ActivityType>
 
 export const DifficultyLevel = z.enum(['easy', 'medium', 'hard'])

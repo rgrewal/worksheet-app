@@ -4,10 +4,12 @@ import { WorksheetSpec, WORD_SEARCH_DIFFICULTY, type Icon } from '@worksheet/sha
 import { prepareReferenceImageFromDataUrl } from './backgroundRemoval.js'
 import { generateCuttingIcon } from './cuttingIcon.js'
 import { fetchOrGenerateIcon } from './icons.js'
+import { generateColouringPicture } from './colouringPicture.js'
+import { toLineArt } from './lineArt.js'
 import { generateMaze, mazeToSvg } from './maze.js'
 import { attachMockUpload, MOCK_IMAGES } from './mockImages.js'
 import { CUT_LINE, generateCuttingOutline } from './outline.js'
-import { buildCuttingPdf, buildPdf, buildWordSearchPdf } from './pdf.js'
+import { buildColouringPdf, buildCuttingPdf, buildPdf, buildWordSearchPdf, COLOURING_BOX } from './pdf.js'
 import { generateWordSearch, wordSearchToSvg } from './wordSearch.js'
 
 // Lays out every offline test image and reads back where the PDF puts it.
@@ -79,6 +81,18 @@ describe.each(names)('%s picture', (name) => {
     const { spec, icon } = await specAndIcon(name, 'word-search')
     const placed = picture(await wordSearchPdf(spec, icon))
     expect(placed.width / placed.height).toBeCloseTo(SHAPE[name] ?? 1, 2)
+    expectOnPage(placed)
+  })
+
+  it('fills the space on a colouring page without leaving it', async () => {
+    const { spec } = await specAndIcon(name, 'colouring')
+    const source  = spec.referenceImageDataUrl
+      ? await prepareReferenceImageFromDataUrl(spec.referenceImageDataUrl)
+      : await generateColouringPicture(name, 'easy')
+    const lineArt = await toLineArt(source, 'easy', COLOURING_BOX)
+    const placed  = picture(await buildColouringPdf({ spec, lineArt }))
+    expect(placed.width / placed.height).toBeCloseTo(lineArt.width / lineArt.height, 2)
+    expect(Math.max(placed.width / COLOURING_BOX.width, placed.height / COLOURING_BOX.height)).toBeCloseTo(1, 2)
     expectOnPage(placed)
   })
 

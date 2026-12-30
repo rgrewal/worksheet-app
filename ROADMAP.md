@@ -1,6 +1,6 @@
 # Roadmap
 
-Work planned for worksheet-app, roughly in order. Shipped so far: maze, word search and cutting
+Work planned for worksheet-app, roughly in order. Shipped so far: maze, word search, colouring and cutting
 worksheets (AI-generated subject or uploaded photo), deployed to Cloudflare Pages and Render.
 
 ## Fix known issues
